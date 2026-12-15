@@ -8,14 +8,14 @@ alwaysApply: false
 ## 目录结构
 - 主要代码位于 `backend/app/`：
   - `main.py`：入口，装配 CORS、`/static` 挂载、路由与 Redis 启动自检
-  - `routers/`：`common_router.py`、`modeling_router.py`、`files_router.py`、`ws_router.py`
+  - `routers/`：`common_router.py`、`modeling_router.py`、`files_router.py`、`ws_router.py`、`health_router.py`
   - `core/`：`workflow.py`（主流程）、`flows.py`（子任务 prompt）、`prompts.py`、`image_registry.py`、`paper_validator.py`、`agents/`（coordinator/modeler/coder/writer）、`llm/`（litellm 工厂）
   - `tools/`：`local_interpreter.py`、`e2b_interpreter.py`、`base_interpreter.py`、`notebook_serializer.py`、`openalex_scholar.py`
   - `services/`：`redis_manager.py`、`ws_manager.py`
   - `models/`：`user_output.py`（成稿拼接与落盘）
   - `schemas/`：`request.py`、`response.py`、`A2A.py`、`enums.py`
   - `config/`：`setting.py`、`md_template.toml`、`sections.py`、`model_config.toml`
-  - `utils/`：`common_utils.py`、`log_util.py` 等
+  - `utils/`：`common_utils.py`、`log_util.py`、`export_utils.py`、`observability.py`（结构化日志 / `trace.jsonl` / `usage.json`）等
 - 协作规范见仓库根目录 `CONTRIBUTING.md`，接口契约见 `docs/architecture.md`。
 
 ## 技术栈
@@ -34,7 +34,8 @@ alwaysApply: false
 - HTTP 路由（无统一前缀，前端通过 `/api` 反代转发）：
   - `common_router.py`：`GET /`、`GET /config`、`GET /writer_seque`、`GET /track`（占位）
   - `modeling_router.py`：`POST /modeling`（表单 + 可选附件 + `image_descriptions`）、`POST /attachments/parse`（提交前附件解析）、`POST /example`
-  - `files_router.py`：`GET /files`、`GET /exports`（成稿导出状态与 `res.tex` 路径）、`GET /open_folder`
+  - `files_router.py`：`GET /files`、`GET /exports`（成稿导出状态与 `res.tex` 路径）、`GET /traces`（阶段轨迹摘要）、`GET /open_folder`
+  - `health_router.py`：`GET /healthz`（Redis 连通性 + 各角色模型是否配置，不返回密钥）
 - WebSocket 路由在 `ws_router.py`，路径 `/task/{task_id}`；前端连接 `/ws/task/{task_id}`，由 nginx / vite dev proxy 去掉 `/ws` 前缀。
 - 建模任务通过 `modeling_router.py` 创建，`BackgroundTasks` 触发 `run_modeling_task_async` → `MathModelWorkFlow` → 收尾 `md_2_docx`。
 

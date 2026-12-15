@@ -29,7 +29,7 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 
 1. `POST /modeling`（[modeling_router.py](../backend/app/routers/modeling_router.py)）创建 `task_id`、落盘上传文件、写入 Redis 键 `task_id:{task_id}`，随后用 `BackgroundTasks` 启动 `run_modeling_task_async`。
 2. 前端用 `task_id` 连接 WebSocket，后端订阅 Redis 频道并转发消息。
-3. `core/workflow.py` 依次执行拆题 → 建模 → 逐章节“代码手求解 + 论文手写作” → 收尾章节写作 → `save_result()` → 成稿校验 → `md_2_docx()`。
+3. `core/workflow.py` 依次执行拆题 → 建模 → 逐章节“代码手求解 + 论文手写作” → 收尾章节写作 → `save_result()` → 成稿校验 → 按 `EXPORT_FORMATS` 导出（md/docx/tex/pdf）。
 4. 产物落在 `project/work_dir/{task_id}/`，前端通过 `/static/{task_id}/...` 读取。
 
 ## 2. 模块边界
@@ -48,7 +48,8 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | 章节顺序 | [backend/app/config/sections.py](../backend/app/config/sections.py) | 从 `md_template.toml` 的 `section_order` 派生章节顺序 | 章节模板文案 |
 | 成稿校验 | [backend/app/core/paper_validator.py](../backend/app/core/paper_validator.py) | res.md 的图片/章节/公式/表格检查（非阻断） | 修复内容 |
 | 数据模型 | [backend/app/schemas/](../backend/app/schemas) | HTTP、WS、A2A 的数据结构 | 业务校验之外的处理 |
-| 消息通道 | [backend/app/services/redis_manager.py](../backend/app/services/redis_manager.py) | 发布/订阅、消息落盘 `logs/messages/{task_id}.json` | 前端展示 |
+| 消息通道 | [backend/app/services/redis_manager.py](../backend/app/services/redis_manager.py) | 发布/订阅、消息落盘 `logs/messages/{task_id}.json`、`ping()` 连通性探测 | 前端展示 |
+| 可观测性 | [backend/app/utils/observability.py](../backend/app/utils/observability.py) | 结构化日志、`trace.jsonl` 轨迹、token/成本汇总（`usage.json`） | 指标采集与告警平台 |
 | 前端 | [frontend/src/](../frontend/src) | 提交任务、WS 订阅、结果展示（`utils/websocket.ts`、`stores/task.ts`） | 建模计算 |
 
 ## 3. HTTP 接口契约
@@ -64,6 +65,8 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选）、`image_descriptions`（可选，JSON：文件名→说明） | `{"task_id", "status": "processing", "attachments", "warnings", "vision_configured", "exports"}` | 主入口；无附件也允许提交；附件解析结果进入题目上下文；`exports` 为按 `EXPORT_FORMATS` 推断的产物地址（含 tex） |
 | POST | `/attachments/parse` | form: `files[]`（可多选） | `{"attachments": [...], "warnings": [...], "vision_configured": bool}` | 提交前解析题目附件（临时目录，不建任务）；已配置视觉模型时返回图片摘要 |
 | GET | `/exports` | `task_id` | `{"task_id", "formats", "static_base", "artifacts": [...], "warnings", "tex"}` | 读取 `exports.json`；任务未完成时返回 `status: "pending"` 的计划 |
+| GET | `/traces` | `task_id` | `{"task_id", "trace_url", "status", "event_count", "started_at", "ended_at", "duration_ms", "retries", "stages": [...], "errors": [...], "usage"}` | 读取 `trace.jsonl` 的阶段摘要；轨迹未生成时返回 `status: "pending"`，风格同 `/exports` |
+| GET | `/healthz` | - | `{"status": "ok"\|"degraded", "redis": {"ok", "url", "timeout_seconds"}, "models": [...], "vision": {...}, "exports": {...}}` | Redis 连通性 + 各角色模型是否配置；只返回 `api_key_configured` 布尔值，不含密钥；`degraded` 仍是 HTTP 200 |
 | POST | `/example` | JSON: `example_id`、`source` | `{"task_id", "status": "processing"}` | 跑 `app/example/example/<source>` 样例 |
 | GET | `/files` | `task_id` | `{"files": string[]}` | 列出工作目录文件 |
 | GET | `/open_folder` | `task_id` | `{"message", "work_dir"}` | 仅本机桌面环境可用 |
@@ -131,6 +134,8 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | `res.tex` | `EXPORT_FORMATS` 含 `tex` 时由 pypandoc 生成（ctexart standalone），可配置 `LATEX_TEMPLATE` 指定官方模板 |
 | `res.pdf` | `EXPORT_FORMATS` 含 `pdf` 且环境有 xelatex 时编译生成，否则跳过 |
 | `exports.json` | 导出结果：`formats` / `artifacts`（`format`/`filename`/`url`/`status`/`error`）/ `warnings` / `tex` |
+| `trace.jsonl` | 任务轨迹，一行一个事件：`ts` / `event`(`start`/`end`/`fail`/`retry`/`usage`) / `task_id` / `agent` / `stage` / `subtask` / `status` / `duration_ms` / `error`（失败与重试）/ `prompt_tokens` 等（`usage`） |
+| `usage.json` | 用量汇总：`price`（未配置单价为 `null`）/ `total` / `by_agent` / `by_stage`，字段 `calls` / `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost` |
 | `images.json` | 图片注册表：`section` / `filename` / `caption` / `source` / `exists` |
 | `validation.json` | 成稿校验结果：`passed` + `issues` |
 | `attachments.json` | 题目附件元数据：`filename` / `kind`(text/image/data) / `status`(parsed/saved/failed) / `size` / `text_chars` / `category`(diagram/photo/unknown) / `is_question_image` / `description` / `source`(upload/pdf/docx) / `page` / `content_hash` / `vision_status` / `vision_model` / `vision_summary` / `vision_summary_text` / `vision_error`；pdf/docx 源条目另带 `image_count` |
@@ -153,7 +158,17 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 4. `pdf`：`LATEX_ENGINE`（默认 `xelatex`）存在才编译 `res.tex`，连跑两遍收敛引用；引擎缺失时状态 `skipped` 并提示安装 `texlive-xetex`/`texlive-lang-chinese`（macOS `brew install --cask mactex`），不引入重型系统依赖。
 5. 单步失败只记 `warnings` 与状态，不影响 md/docx，也不中断任务；结果写 `exports.json`，通过 `GET /exports?task_id=` 查询，产物统一走 `/static/<task_id>/`。
 
-## 8. 已知不一致（待后续处理）
+## 8. 可观测性
+
+实现集中在 [utils/observability.py](../backend/app/utils/observability.py)，三路输出互相独立，任何一路写失败都不影响建模主流程。
+
+1. **结构化日志**：`log_event()` 在原有 loguru 单行格式（时间/级别/模块/行号）后追加 `key=value` 字段，统一为 `task_id` / `agent` / `stage` / `subtask` / `status` / `duration_ms` / `error`（`usage` 日志另有 `tokens` / `cost`，重试另有 `attempt` / `max_attempts`）。空值省略，含空白的值加引号，控制台与 `logs/*.log` 仍可读。
+2. **阶段与事件**：`stage_scope()` 异步上下文统一覆盖主链路——`coordinator`（拆题）、`modeler`（建模）、`coder`（逐章节代码手）、`code_exec`（单次代码执行）、`writer`（逐章节写作）、`save`（保存成稿与校验）、`export`（成稿导出）。进入写 `start`，正常退出写 `end`，异常写 `fail` 后原样抛出；`record_retry()` 记录 LLM 重试与代码反思重试；`record_stage_result()` 供不走上下文的场景（如代码执行失败但不抛异常）直接记结果。
+3. **轨迹文件**：事件逐行追加到 `project/work_dir/{task_id}/trace.jsonl`；工作目录不存在或写盘失败只打 warning 并返回 `False`。`GET /traces?task_id=` 汇总为阶段视图（每阶段 `status` / `duration_ms` / `attempts` / `errors`），并给出整体 `status`（`failed` 优先，其次 `running`，否则 `success`）、`retries` 与错误明细（最多 20 条）。
+4. **用量与成本**：`LLM.chat` 与记忆压缩用的 `simple_chat` 在响应返回后从 litellm `usage` 取 `prompt_tokens` / `completion_tokens` / `total_tokens`，按 Agent 与阶段累计，同时追加一条 `usage` 轨迹事件；任务收尾写 `usage.json`。成本按 `PRICE_PROMPT_PER_1K` / `PRICE_COMPLETION_PER_1K` 估算（币种自定），两项都为 0（默认）时只统计 token，`cost` 与 `price` 为 `null`。
+5. **健康检查**：`GET /healthz` 用 `RedisManager.ping(HEALTHZ_REDIS_TIMEOUT)` 探测 Redis，并逐角色返回 `model` / `api_key_configured` / `base_url_configured` / `configured`；Redis URL 会去掉账号密码。任一依赖缺失 `status=degraded`，但仍返回 HTTP 200，便于探针区分「进程活着」与「依赖就绪」。
+
+## 9. 已知不一致（待后续处理）
 
 - CoderAgent 在“超过重试次数 / 对话轮次”分支返回字符串而非 `CoderToWriter`，调用方若取 `.code_response` 会抛 `AttributeError`。
 - `/open_folder` 在 Linux 使用 `open` 命令，容器/服务器环境下不可用。
@@ -163,3 +178,4 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 - 视觉摘要按内容 hash 缓存在进程内（上限 256 条），多 worker 部署时同一图片可能在不同进程各调用一次。
 - 导出链路：沙箱无 xelatex，PDF 编译用例跳过，`res.tex` 只做了文本级断言，未做真实 TeX 编译验证；`res.md` 中若出现 `/static/<task_id>/` 绝对地址，docx 转换仍按 pandoc 原行为处理（tex 会先本地化路径）。
 - 官方 LaTeX / Word 模板文件均不入库，需要使用者通过 `LATEX_TEMPLATE` / `DOCX_REFERENCE_DOC` 指向本地文件。
+- 可观测性：`trace.jsonl` 只追加不轮转，长任务或反复重试会持续增长；用量汇总在进程内累计（多 worker 时各进程独立），跨进程/重启后以最后一次落盘的 `usage.json` 为准；日志仍是文本行，未接 JSON sink 或外部指标平台；`GET /track` 仍为空占位，用量查询请用 `GET /traces` 的 `usage` 字段。

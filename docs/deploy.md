@@ -134,6 +134,8 @@ vite dev proxy 默认把 `/api`、`/static`、`/ws` 转发到 `http://localhost:
 | `LATEX_ENGINE` / `LATEX_TIMEOUT` | `xelatex` / `120` | PDF 编译引擎与超时（秒），引擎缺失自动跳过 PDF |
 | `VISION_MODEL` / `VISION_API_KEY` / `VISION_BASE_URL` | `qwen-vl-plus` / 空 / DashScope 兼容地址 | 视觉模型；`VISION_API_KEY` 留空即未配置，题目图片走人工说明回退 |
 | `VISION_MAX_IMAGES` / `VISION_MAX_RETRIES` / `VISION_TIMEOUT` | `8` / `2` / `120` | 单任务图片上限 / 单图失败重试次数 / 单次调用超时（秒） |
+| `PRICE_PROMPT_PER_1K` / `PRICE_COMPLETION_PER_1K` | `0` / `0` | 每 1K token 单价，用于轨迹与 `usage.json` 的成本估算；都留 0 只统计 token |
+| `HEALTHZ_REDIS_TIMEOUT` | `2` | `GET /healthz` 探测 Redis 的超时（秒） |
 | `OPENALEX_EMAIL` | 空 | 文献检索用邮箱 |
 | `LOG_LEVEL` / `DEBUG` | `DEBUG` / `true` | 日志级别 / 调试 |
 | `E2B_API_KEY` | 空 | 留空使用本地 Jupyter 解释器 |
