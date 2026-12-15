@@ -1,4 +1,6 @@
 # docker-compose.yml
+# 开发模式：前端 vite dev server（HMR）+ 后端源码挂载
+# 生产模式（nginx 单端口同源反代）见 docker-compose.prod.yml
 
 services:
   redis:
@@ -35,6 +37,17 @@ services:
     depends_on:
       redis:
         condition: service_healthy # 等 Redis healthcheck 通过后再启动后端
+    healthcheck:
+      # slim 镜像没有 curl，用 python 探活
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     stdin_open: true # 保持标准输入打开
     tty: true      # 分配一个伪终端
 
@@ -42,11 +55,14 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: dev # 开发模式使用 vite dev（生产镜像见 docker-compose.prod.yml）
     container_name: mathmodelagent_frontend
     ports:
       - "5173:5173" # 将前端容器的 5173 端口 (Vite 默认) 映射到主机的 5173 端口
     env_file:
-      - ./frontend/.env.development # 加载前端的环境变量
+      # 可选：存在则加载用户自定义的前端变量，不存在也不会让 docker compose up 失败
+      - path: ./frontend/.env.development
+        required: false
     environment:
       # vite dev proxy 的转发目标：容器内要用服务名 backend，不能用 localhost
       - VITE_DEV_BACKEND_URL=http://backend:8000
@@ -54,7 +70,14 @@ services:
       - ./frontend:/app # 挂载前端代码以实现热重载 (开发环境)
       - /app/node_modules # 匿名卷，防止主机的 node_modules 覆盖容器内的
     depends_on:
-      - backend # 确保后端可用 (尽管前端通常只需要其 URL)
+      backend:
+        condition: service_healthy # 后端可用后再起前端
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     stdin_open: true
     tty: true
 

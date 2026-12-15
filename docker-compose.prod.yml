@@ -1,0 +1,77 @@
+# docker-compose.prod.yml
+# 单机生产部署：前端 nginx 单端口同源反代 /api /ws /static，后端不对外暴露端口
+#
+# 使用：
+#   cp backend/.env.dev.example backend/.env.dev   # 填入模型 key 等配置
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   访问 http://<主机IP>/（默认 80，可用 FRONTEND_PORT 覆盖）
+#
+# 与开发模式（docker-compose.yml：vite dev + 源码挂载）互不影响。
+
+services:
+  redis:
+    image: redis:alpine
+    container_name: mathmodelagent_redis
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mathmodelagent_backend
+    # 仅 compose 内网可达，对外统一走 frontend(nginx)；需要直连调试时再临时加 ports
+    expose:
+      - "8000"
+    env_file:
+      - ./backend/.env.dev
+    environment:
+      - ENV=DEV # 当前仅提供 .env.dev 一套配置，生产复用该文件
+      # 容器内必须走 compose 服务名；同源反代下 SERVER_HOST 留空即可输出 /static 相对地址
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      # 任务产物持久化（notebook.ipynb / 图片 / res.md）
+      - ./backend/project/work_dir:/app/project/work_dir
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: prod # nginx + 构建产物
+    container_name: mathmodelagent_frontend
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  redis_data:
