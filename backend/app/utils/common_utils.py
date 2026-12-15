@@ -42,8 +42,13 @@ def get_work_dir(task_id: str) -> str:
 
 #  TODO: 是不是应该将 Prompt 写成一个 class
 def get_config_template(comp_template: CompTemplate = CompTemplate.CHINA) -> dict:
-    if comp_template == CompTemplate.CHINA:
-        return load_toml(os.path.join("app", "config", "md_template.toml"))
+    # 目前只实现了国赛模板，未支持的模板显式回退到 CHINA 并告警，避免返回 None
+    if comp_template != CompTemplate.CHINA:
+        logger.warning(
+            f"暂不支持模板 {comp_template}（当前仅实现 {CompTemplate.CHINA.value}），"
+            f"已回退使用 {CompTemplate.CHINA.value} 模板"
+        )
+    return load_toml(os.path.join("app", "config", "md_template.toml"))
 
 
 def load_toml(path: str) -> dict:

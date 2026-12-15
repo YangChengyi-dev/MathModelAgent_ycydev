@@ -105,7 +105,8 @@ const handleSubmit = async () => {
     const response = await submitModelingTask(
       {
         ques_all: question.value,
-        comp_template: selectedOptions.value.template,
+        // 选项值（国赛/美赛）转为后端 CompTemplate 枚举值
+        comp_template: selectedOptions.value.template === '美赛' ? 'AMERICAN' : 'CHINA',
         format_output: selectedOptions.value.format
       },
       noDataFile.value ? [] : uploadedFiles.value
