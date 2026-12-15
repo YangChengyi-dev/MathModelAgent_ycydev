@@ -12,12 +12,67 @@ from app.utils.common_utils import (
     md_2_docx,
 )
 import os
+import json
 import asyncio
+import tempfile
 from fastapi import HTTPException
 from icecream import ic
 from app.schemas.request import ExampleRequest
+from app.tools.attachment_parser import (
+    apply_image_descriptions,
+    build_attachment_context,
+    parse_attachments,
+    save_attachments,
+    summarize_attachments,
+    vision_configured,
+)
 
 router = APIRouter()
+
+
+def _parse_image_descriptions(raw: str) -> tuple[dict[str, str], str | None]:
+    """解析前端提交的「文件名 -> 图片说明」JSON；非法输入只告警"""
+    if not raw or not raw.strip():
+        return {}, None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning(f"图片说明不是合法 JSON，已忽略: {raw[:200]}")
+        return {}, "图片说明格式不合法，已忽略；如需补充请在附件列表逐图填写"
+    if not isinstance(data, dict):
+        return {}, "图片说明格式不合法，已忽略；如需补充请在附件列表逐图填写"
+    return {str(k): str(v) for k, v in data.items() if str(v).strip()}, None
+
+
+async def _read_uploads(files: list | None) -> list[tuple[str, bytes]]:
+    """读取上传文件内容，空文件跳过"""
+    uploads: list[tuple[str, bytes]] = []
+    for file in files or []:
+        if not file.filename:
+            logger.warning("跳过空文件名")
+            continue
+        content = await file.read()
+        if not content:
+            logger.warning(f"文件 {file.filename} 内容为空")
+            continue
+        uploads.append((file.filename, content))
+    return uploads
+
+
+@router.post("/attachments/parse")
+async def parse_attachment_files(files: list[UploadFile] = File(default=None)):
+    """解析题目附件并返回状态/分类，不创建任务（供前端提交前预览）"""
+    uploads = await _read_uploads(files)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        attachments = parse_attachments(uploads, tmp_dir)
+        _, warnings = build_attachment_context(attachments)
+
+    return {
+        "attachments": summarize_attachments(attachments, with_preview=True),
+        "warnings": warnings,
+        "vision_configured": vision_configured(),
+    }
+
 
 
 @router.post("/example")
@@ -60,10 +115,12 @@ async def modeling(
     comp_template: CompTemplate = Form(...),  # 从表单获取
     format_output: FormatOutPut = Form(...),  # 从表单获取
     files: list[UploadFile] = File(default=None),
+    image_descriptions: str = Form(default=""),  # 图片文字描述：{"文件名": "说明"}
 ):
     task_id = create_task_id()
     work_dir = create_work_dir(task_id)
 
+    uploads: list[tuple[str, bytes]] = []
     # 如果有上传文件，保存文件
     if files:
         logger.info(f"开始处理上传的文件，工作目录: {work_dir}")
@@ -84,6 +141,7 @@ async def modeling(
 
                 with open(data_file_path, "wb") as f:
                     f.write(content)
+                uploads.append((file.filename, content))
                 logger.info(f"成功保存文件: {data_file_path}")
 
             except Exception as e:
@@ -94,6 +152,20 @@ async def modeling(
     else:
         logger.warning("没有上传文件")
 
+    # 附件解析：文本进入题目上下文，图片登记元数据 + 图片文字说明
+    descriptions, description_warning = _parse_image_descriptions(image_descriptions)
+    attachments = parse_attachments(uploads, work_dir) if uploads else []
+    if attachments:
+        apply_image_descriptions(attachments, descriptions)
+        save_attachments(work_dir, attachments)
+    attachment_context, warnings = build_attachment_context(attachments)
+    if description_warning:
+        warnings.insert(0, description_warning)
+    if attachment_context:
+        ques_all = f"{ques_all}\n\n{attachment_context}" if ques_all.strip() else attachment_context
+    for warning in warnings:
+        logger.warning(f"附件提示: {warning}")
+
     # 存储任务ID
     await redis_manager.set(f"task_id:{task_id}", task_id)
 
@@ -102,7 +174,13 @@ async def modeling(
     background_tasks.add_task(
         run_modeling_task_async, task_id, ques_all, comp_template, format_output
     )
-    return {"task_id": task_id, "status": "processing"}
+    return {
+        "task_id": task_id,
+        "status": "processing",
+        "attachments": summarize_attachments(attachments),
+        "warnings": warnings,
+        "vision_configured": vision_configured(),
+    }
 
 
 async def run_modeling_task_async(

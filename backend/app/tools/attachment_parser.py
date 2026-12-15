@@ -256,6 +256,32 @@ def load_attachments(work_dir: str) -> list[dict]:
         return json.load(f).get("attachments", [])
 
 
+def summarize_attachment(item: dict, with_preview: bool = False) -> dict:
+    """返回给前端/接口的附件摘要，不含完整正文"""
+    summary = {
+        "filename": item.get("filename"),
+        "suffix": item.get("suffix"),
+        "size": item.get("size", 0),
+        "kind": item.get("kind"),
+        "status": item.get("status"),
+        "text_chars": item.get("text_chars", 0),
+        "truncated": item.get("truncated", False),
+        "category": item.get("category"),
+        "is_question_image": item.get("is_question_image", False),
+        "description": item.get("description", ""),
+        "error": item.get("error"),
+    }
+    if with_preview and item.get("text"):
+        summary["preview"] = item["text"][:200]
+    return summary
+
+
+def summarize_attachments(
+    attachments: list[dict], with_preview: bool = False
+) -> list[dict]:
+    return [summarize_attachment(item, with_preview) for item in attachments]
+
+
 def build_attachment_context(attachments: list[dict]) -> tuple[str, list[str]]:
     """把附件解析结果拼成题目上下文，并返回需要提示用户的问题
 
