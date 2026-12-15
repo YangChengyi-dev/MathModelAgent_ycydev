@@ -65,13 +65,12 @@ marked.use({ renderer })
 marked.use({
   hooks: {
     preprocess(markdown) {
-      // 处理图片链接
-      const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+      // 处理图片链接：已是绝对地址或后端给出的 /static 相对地址时不再改写
       const taskId = window.localStorage.getItem('currentTaskId') || ''
-      
+
       return markdown.replace(
-        /!\[(.*?)\]\(((?!http[s]?:\/\/).*?\.(?:png|jpg|jpeg|gif|bmp|webp))\)/g,
-        (_, alt, src) => `![${alt}](${baseUrl}/static/${taskId}/${src})`
+        /!\[(.*?)\]\(((?!http[s]?:\/\/|\/static\/).*?\.(?:png|jpg|jpeg|gif|bmp|webp))\)/g,
+        (_, alt, src) => `![${alt}](/static/${taskId}/${src})`
       )
     }
   }

@@ -45,8 +45,13 @@ class Settings(BaseSettings):
     DEBUG: bool
     REDIS_URL: str
     REDIS_MAX_CONNECTIONS: int
-    CORS_ALLOW_ORIGINS: Annotated[list[str] | str, BeforeValidator(parse_cors)]
-    SERVER_HOST: str = "http://localhost:8000"  # 默认值
+    CORS_ALLOW_ORIGINS: Annotated[list[str] | str, BeforeValidator(parse_cors)] = [
+        "http://localhost:5173",
+        "http://localhost:3000",
+    ]
+    # 留空表示图片等静态资源输出 /static 相对地址（同源部署推荐）；
+    # 跨域部署可填 http://host:8000，环境变量可覆盖
+    SERVER_HOST: str = ""
     OPENALEX_EMAIL: Optional[str] = None
 
     model_config = SettingsConfigDict(

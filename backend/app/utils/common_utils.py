@@ -79,11 +79,13 @@ def get_current_files(folder_path: str, type: str = "all") -> list[str]:
         ]
 
 
-# 判断content是否包含图片 xx.png,对其处理为    ![filename](http://localhost:8000/static/20250428-200915-ebc154d4/filename.jpg)
+# 判断content是否包含图片 xx.png,对其处理为 ![filename](/static/20250428-200915-ebc154d4/filename.jpg)
+# SERVER_HOST 为空时输出相对地址（同源部署/反代），配置后输出绝对地址
 def transform_link(task_id: str, content: str):
+    base_url = settings.SERVER_HOST.rstrip("/")
     content = re.sub(
         r"!\[(.*?)\]\((.*?\.(?:png|jpg|jpeg|gif|bmp|webp))\)",
-        lambda match: f"![{match.group(1)}]({settings.SERVER_HOST}/static/{task_id}/{match.group(2)})",
+        lambda match: f"![{match.group(1)}]({base_url}/static/{task_id}/{match.group(2)})",
         content,
     )
     return content

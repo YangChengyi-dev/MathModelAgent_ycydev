@@ -4,7 +4,7 @@ import axios from "axios";
 
 // 创建axios实例
 const service = axios.create({
-	baseURL: import.meta.env.VITE_API_BASE_URL, // 从环境变量获取基础URL
+	baseURL: import.meta.env.VITE_API_BASE_URL || "/api", // 默认相对路径，同源代理转发
 	timeout: 10000, // 请求超时时间
 });
 

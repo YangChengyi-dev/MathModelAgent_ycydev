@@ -47,6 +47,9 @@ services:
       - "5173:5173" # 将前端容器的 5173 端口 (Vite 默认) 映射到主机的 5173 端口
     env_file:
       - ./frontend/.env.development # 加载前端的环境变量
+    environment:
+      # vite dev proxy 的转发目标：容器内要用服务名 backend，不能用 localhost
+      - VITE_DEV_BACKEND_URL=http://backend:8000
     volumes:
       - ./frontend:/app # 挂载前端代码以实现热重载 (开发环境)
       - /app/node_modules # 匿名卷，防止主机的 node_modules 覆盖容器内的

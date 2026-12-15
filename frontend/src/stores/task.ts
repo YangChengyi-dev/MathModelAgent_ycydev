@@ -13,7 +13,9 @@ export const useTaskStore = defineStore('task', () => {
 
   // 连接 WebSocket
   function connectWebSocket(taskId: string) {
-    const baseUrl = import.meta.env.VITE_WS_URL
+    // 未显式配置时用 location.host 推导，避免写死 localhost
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const baseUrl = import.meta.env.VITE_WS_URL || `${protocol}//${window.location.host}/ws`
     const wsUrl = `${baseUrl}/task/${taskId}`
 
     ws = new TaskWebSocket(wsUrl, (data) => {
