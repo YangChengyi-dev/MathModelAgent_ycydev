@@ -1,5 +1,6 @@
 import os
 import re
+from app.config.sections import expand_section_order, is_question_section
 from app.utils.data_recorder import DataRecorder
 from app.schemas.A2A import WriterResponse
 import json
@@ -29,21 +30,8 @@ class UserOutput:
         self._init_seq()
 
     def _init_seq(self):
-        # 动态顺序获取拼接res value，正确拼接顺序
-        ques_str = [f"ques{i}" for i in range(1, self.ques_count + 1)]
-
-        # 修改：调整章节顺序，确保符合论文结构
-        self.seq = [
-            "firstPage",  # 标题、摘要、关键词
-            "RepeatQues",  # 一、问题重述
-            "analysisQues",  # 二、问题分析
-            "modelAssumption",  # 三、模型假设
-            "symbol",  # 四、符号说明和数据预处理
-            "eda",  # 四、数据预处理（EDA部分）
-            *ques_str,  # 五、模型的建立与求解（问题1、2...）
-            "sensitivity_analysis",  # 六、模型的分析与检验
-            "judge",  # 七、模型的评价、改进与推广
-        ]
+        # 章节顺序统一来自 app/config/md_template.toml 的 section_order
+        self.seq = expand_section_order(self.ques_count)
 
     def set_res(self, key: str, writer_response: WriterResponse):
         self.res[key] = {
@@ -59,7 +47,7 @@ class UserOutput:
         model_build_solve = ",".join(
             f"{key}-{value}"
             for key, value in self.res.items()
-            if key.startswith("ques") and key != "ques_count"
+            if is_question_section(key)
         )
 
         return model_build_solve

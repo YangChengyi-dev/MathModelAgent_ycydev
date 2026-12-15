@@ -40,7 +40,7 @@ def get_work_dir(task_id: str) -> str:
         raise FileNotFoundError(f"工作目录不存在: {work_dir}")
 
 
-#  TODO: 是不是应该将 Prompt 写成一个 class
+# TODO: 是不是应该将 Prompt 写成一个 class
 def get_config_template(comp_template: CompTemplate = CompTemplate.CHINA) -> dict:
     # 目前只实现了国赛模板，未支持的模板显式回退到 CHINA 并告警，避免返回 None
     if comp_template != CompTemplate.CHINA:
@@ -48,7 +48,10 @@ def get_config_template(comp_template: CompTemplate = CompTemplate.CHINA) -> dic
             f"暂不支持模板 {comp_template}（当前仅实现 {CompTemplate.CHINA.value}），"
             f"已回退使用 {CompTemplate.CHINA.value} 模板"
         )
-    return load_toml(os.path.join("app", "config", "md_template.toml"))
+    template = load_toml(os.path.join("app", "config", "md_template.toml"))
+    # section_order 是章节顺序配置，不是写作模板，不参与提示词与 /writer_seque 输出
+    template.pop("section_order", None)
+    return template
 
 
 def load_toml(path: str) -> dict:

@@ -1,3 +1,18 @@
+# 论文章节顺序的唯一配置源。
+# core/flows.py 与 models/user_output.py 一律从 app.config.sections 派生，不再各自硬编码。
+# "ques{n}" 会按题目数量展开为 ques1..quesN，保证输出结构与原来一致。
+section_order = [
+    "firstPage",          # 标题、摘要、关键词
+    "RepeatQues",         # 一、问题重述
+    "analysisQues",       # 二、问题分析
+    "modelAssumption",    # 三、模型假设
+    "symbol",             # 四、符号说明和数据预处理
+    "eda",                # 四、数据预处理（EDA 部分）
+    "ques{n}",            # 五、模型的建立与求解（问题 1..N）
+    "sensitivity_analysis",  # 六、模型的分析与检验
+    "judge",              # 七、模型的评价、改进与推广
+]
+
 firstPage = """
 # 标题： 基于全文取一个标题
 例子：基于哈里斯鹰算法的农业种植优化模型研究
