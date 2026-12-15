@@ -1,5 +1,4 @@
 from litellm.integrations.custom_logger import CustomLogger
-import litellm
 
 
 class AgentMetrics(CustomLogger):
@@ -10,11 +9,11 @@ class AgentMetrics(CustomLogger):
             # response_cost = kwargs.get("response_cost", 0)
             # print("streaming response_cost", response_cost)
             print("agent_name", kwargs["litellm_params"]["metadata"]["agent_name"])
-        except:
+        except Exception:
             pass
 
     async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
-        print(f"On Async Failure")
+        print("On Async Failure")
 
 
 # 全局指标收集器实例

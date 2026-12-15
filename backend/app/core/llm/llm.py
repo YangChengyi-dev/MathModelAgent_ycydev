@@ -147,9 +147,9 @@ class LLM:
                     cleaned_msg = {k: v for k, v in msg.items() if k != "tool_calls"}
                     if cleaned_msg.get("content"):
                         fixed_history.append(cleaned_msg)
-                        ic(f"  🔧 移除所有tool_calls，保留消息内容")
+                        ic("  🔧 移除所有tool_calls，保留消息内容")
                     else:
-                        ic(f"  🗑️ 完全移除空的tool_calls消息")
+                        ic("  🗑️ 完全移除空的tool_calls消息")
 
             # 如果是tool响应消息，检查是否是孤立的
             elif isinstance(msg, dict) and msg.get("role") == "tool":
@@ -168,7 +168,7 @@ class LLM:
 
                 if found_call:
                     fixed_history.append(msg)
-                    ic(f"  ✅ 保留有效的tool响应")
+                    ic("  ✅ 保留有效的tool响应")
                 else:
                     ic(f"  🗑️ 移除孤立的tool响应: {tool_call_id}")
 
@@ -181,7 +181,7 @@ class LLM:
         if len(fixed_history) != len(history):
             ic(f"🔧 修复完成: {len(history)} -> {len(fixed_history)} 条消息")
         else:
-            ic(f"✅ 验证通过，无需修复")
+            ic("✅ 验证通过，无需修复")
 
         return fixed_history
 

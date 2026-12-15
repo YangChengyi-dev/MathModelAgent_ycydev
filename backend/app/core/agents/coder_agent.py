@@ -9,9 +9,8 @@ from app.schemas.A2A import CoderToWriter
 from app.core.prompts import CODER_PROMPT
 from app.utils.common_utils import get_current_files
 import json
-from app.core.prompts import get_reflection_prompt, get_completion_check_prompt
+from app.core.prompts import get_reflection_prompt
 from app.core.functions import coder_tools
-from icecream import ic
 
 # TODO: 时间等待过久，stop 进程
 # TODO: 支持 cuda

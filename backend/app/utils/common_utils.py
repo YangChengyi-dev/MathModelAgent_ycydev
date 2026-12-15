@@ -7,7 +7,6 @@ from app.utils.log_util import logger
 import re
 import pypandoc
 from app.config.setting import settings
-from icecream import ic
 
 
 def create_task_id() -> str:

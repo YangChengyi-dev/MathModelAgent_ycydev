@@ -6,7 +6,8 @@ import unittest
 from dotenv import load_dotenv
 
 from app.tools.e2b_interpreter import E2BCodeInterpreter
-from app.utils.common_utils import create_work_dir
+from app.tools.notebook_serializer import NotebookSerializer
+from app.utils.common_utils import create_task_id, create_work_dir
 
 try:
     from dotenv import load_dotenv
@@ -18,7 +19,6 @@ try:
     from app.tools.e2b_interpreter import E2BCodeInterpreter
 except ModuleNotFoundError:
     E2BCodeInterpreter = None
-from app.utils.common_utils import create_task_id, create_work_dir
 
 
 
@@ -28,8 +28,11 @@ class TestE2BCodeInterpreter(unittest.TestCase):
 
         if E2BCodeInterpreter is None:
             self.skipTest("e2b_code_interpreter not available")
-        _, dirs = create_work_dir("20250312-104132-d3625cab")
-        notebook = NotebookSerializer(dirs["jupyter"])
+        if not os.getenv("E2B_API_KEY"):
+            self.skipTest("E2B_API_KEY not set")
+        self.task_id = create_task_id()
+        self.work_dir = create_work_dir(self.task_id)
+        notebook = NotebookSerializer(self.work_dir)
 
         self.code_interpreter = E2BCodeInterpreter(
             self.task_id, self.work_dir, notebook

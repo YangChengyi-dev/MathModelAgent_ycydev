@@ -326,7 +326,6 @@ class E2BCodeInterpreter(BaseCodeInterpreter):
         try:
             # 获取沙箱中的文件列表
             sandbox_files = await self.sbx.files.list("/home/user")
-            sandbox_files_dict = {f.name: f for f in sandbox_files}
 
             # 获取本地文件列表
             local_files = set()

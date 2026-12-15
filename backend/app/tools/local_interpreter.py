@@ -131,7 +131,7 @@ class LocalCodeInterpreter(BaseCodeInterpreter):
         )
 
     def execute_code_(self, code) -> list[tuple[str, str]]:
-        msg_id = self.kc.execute(code)
+        self.kc.execute(code)
         logger.info(f"执行代码: {code}")
         # Get the output of the code
         msg_list = []
@@ -144,7 +144,7 @@ class LocalCodeInterpreter(BaseCodeInterpreter):
                     and iopub_msg["content"].get("execution_state") == "idle"
                 ):
                     break
-            except:
+            except Exception:
                 if self.interrupt_signal:
                     self.km.interrupt_kernel()
                     self.interrupt_signal = False
