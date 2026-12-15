@@ -128,6 +128,9 @@ vite dev proxy 默认把 `/api`、`/static`、`/ws` 转发到 `http://localhost:
 | `REDIS_MAX_CONNECTIONS` | `20` | 连接池大小 |
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://localhost:3000` | 逗号分隔；同源部署不生效也无妨 |
 | `SERVER_HOST` | 留空 | 留空输出 `/static` 相对地址；跨域直连时填 `http://<主机>:8000` |
+| `DOCX_REFERENCE_DOC` | 空 | Word 官方模板路径（pypandoc `--reference-doc`），空或缺失用默认样式 |
+| `VISION_MODEL` / `VISION_API_KEY` / `VISION_BASE_URL` | `qwen-vl-plus` / 空 / DashScope 兼容地址 | 视觉模型；`VISION_API_KEY` 留空即未配置，题目图片走人工说明回退 |
+| `VISION_MAX_IMAGES` / `VISION_MAX_RETRIES` / `VISION_TIMEOUT` | `8` / `2` / `120` | 单任务图片上限 / 单图失败重试次数 / 单次调用超时（秒） |
 | `OPENALEX_EMAIL` | 空 | 文献检索用邮箱 |
 | `LOG_LEVEL` / `DEBUG` | `DEBUG` / `true` | 日志级别 / 调试 |
 | `E2B_API_KEY` | 空 | 留空使用本地 Jupyter 解释器 |

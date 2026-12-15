@@ -62,13 +62,15 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | GET | `/writer_seque` | - | `string[]`（章节键数组，如 `["firstPage", ..., "judge"]`） | 前端用于给写作内容排序 |
 | GET | `/track` | `task_id` | `null` | 未实现（占位） |
 | POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选）、`image_descriptions`（可选，JSON：文件名→说明） | `{"task_id", "status": "processing", "attachments", "warnings", "vision_configured"}` | 主入口；无附件也允许提交；附件解析结果进入题目上下文 |
-| POST | `/attachments/parse` | form: `files[]`（可多选） | `{"attachments": [...], "warnings": [...], "vision_configured": bool}` | 提交前解析题目附件（临时目录，不建任务）；返回解析状态与图片分类 |
+| POST | `/attachments/parse` | form: `files[]`（可多选） | `{"attachments": [...], "warnings": [...], "vision_configured": bool}` | 提交前解析题目附件（临时目录，不建任务）；已配置视觉模型时返回图片摘要 |
 | POST | `/example` | JSON: `example_id`、`source` | `{"task_id", "status": "processing"}` | 跑 `app/example/example/<source>` 样例 |
 | GET | `/files` | `task_id` | `{"files": string[]}` | 列出工作目录文件 |
 | GET | `/open_folder` | `task_id` | `{"message", "work_dir"}` | 仅本机桌面环境可用 |
 | GET | `/static/{task_id}/{filename}` | - | 静态文件 | `project/work_dir` 的挂载点 |
 
 枚举取值来自 [schemas/enums.py](../backend/app/schemas/enums.py)：`CompTemplate` = `CHINA` / `AMERICAN`（当前未支持美赛模板，服务端显式回退 CHINA 并告警），`FormatOutPut` = `Markdown` / `LaTeX`。
+
+`attachments` 元素是对外摘要（[attachment_parser.py](../backend/app/tools/attachment_parser.py) `summarize_attachment`）：`filename`、`kind`、`status`、`category`、`source`、`page`、`description`、`vision_status`、`vision_model`、`vision_summary`、`vision_summary_text`、`vision_error`。`vision_status` 取值 `success` / `failed` / `unconfigured` / `skipped`（`skipped` = 已有人工说明或超过单任务图片上限）。`vision_configured` 为真要求 `VISION_MODEL` 与 `VISION_API_KEY` 同时存在。
 
 > 注意：`/writer_seque` 实际返回裸数组，而前端类型声明为 `{ writer_seque: string[] }`（[frontend/src/apis/commonApi.ts](../frontend/src/apis/commonApi.ts)），前端用 `Array.isArray(res.data)` 兼容。改动时以实际返回为准。
 
@@ -127,15 +129,15 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | `res.docx` | `md_2_docx` 导出，可配置 `DOCX_REFERENCE_DOC` 指定官方模板 |
 | `images.json` | 图片注册表：`section` / `filename` / `caption` / `source` / `exists` |
 | `validation.json` | 成稿校验结果：`passed` + `issues` |
-| `attachments.json` | 题目附件元数据：`filename` / `kind`(text/image/data) / `status`(parsed/saved/failed) / `size` / `text_chars` / `category`(diagram/photo/unknown) / `is_question_image` / `description` / `error` |
+| `attachments.json` | 题目附件元数据：`filename` / `kind`(text/image/data) / `status`(parsed/saved/failed) / `size` / `text_chars` / `category`(diagram/photo/unknown) / `is_question_image` / `description` / `source`(upload/pdf/docx) / `page` / `content_hash` / `vision_status` / `vision_model` / `vision_summary` / `vision_summary_text` / `vision_error`；pdf/docx 源条目另带 `image_count` |
 | `notebook.ipynb` | 代码执行记录 |
 
-题目附件链路（图像阶段 B，未接视觉模型）：
+题目附件链路（图像阶段 B + C）：
 
-1. 上传后 `tools/attachment_parser.py` 解析：pdf/docx/md/txt 抽取正文（单文件 2 万字、合计 3 万字截断），png/jpg 落盘并按启发式分类为 `diagram`（图表/公式，可走 tikz 重建）、`photo`（自然图像，需视觉模型）、`unknown`。
-2. 正文与「图片文字说明」拼成【附件解析文本】/【题目图片】追加到 `ques_all` 之后，从而进入拆题、建模与写作链路；纯文本题目不追加、路径不变。
-3. 图片缺说明且 `VISION_MODEL` 为空时，`/attachments/parse` 与 `/modeling` 的 `warnings` 字段给出明确提示；`attachments.json` 留痕，任务不中断。
-4. 视觉模型本轮不接入，`VISION_MODEL` 仅作为后续 C 轮的配置占位。
+1. 上传后 [tools/attachment_parser.py](../backend/app/tools/attachment_parser.py) 解析：pdf/docx/md/txt 抽取正文（单文件 2 万字、合计 3 万字截断）。图片统一登记：直接上传的 png/jpg、pdf 页面对象（`pypdf` 的 `page.images`）、docx `word/media` 内嵌图，均落盘到任务目录并记录 `source` / `page` / `content_hash`，按启发式分类为 `diagram`（图表/公式，可走 tikz 重建）、`photo`（自然图像）、`unknown`。单文件内嵌图片上限 20 张，emf/wmf 等不支持格式跳过并记日志。
+2. 视觉摘要：[tools/vision.py](../backend/app/tools/vision.py) 在 `VISION_MODEL` 与 `VISION_API_KEY` 同时存在时，对每张图调用一次 Qwen-VL（DashScope OpenAI 兼容模式，`VISION_BASE_URL` 可覆盖），产出结构化摘要（图类型、坐标轴、数据要点、关键文字、数学符号），并拼成注入文本。成本控制：内容 sha256 去重 + 进程内缓存（`/attachments/parse` → `/modeling` 同一张图只调用一次）、单任务 `VISION_MAX_IMAGES` 上限、失败重试 `VISION_MAX_RETRIES`、超时 `VISION_TIMEOUT`；已有人工说明的图片不再调用。
+3. 注入顺序：用户图片说明 > 视觉摘要 > 占位提示；正文与摘要拼成【附件解析文本】/【题目图片】追加到 `ques_all`，随 `problem.ques_all` 进入拆题（[workflow.py](../backend/app/core/workflow.py) `CoordinatorAgent.run`）与写作（[flows.py](../backend/app/core/flows.py) `get_write_flows` 的 `bg_ques_all`），纯文本题目不追加、路径不变。
+4. 未配置视觉模型或调用失败时保持「人工图片说明」回退：`/attachments/parse` 与 `/modeling` 的 `warnings` 给出明确提示，`attachments.json` 留痕，任务不中断。
 
 章节顺序的唯一来源是 [config/md_template.toml](../backend/app/config/md_template.toml) 顶部的 `section_order`（`"ques{n}"` 按题目数展开），`core/flows.py` 与 `models/user_output.py` 均通过 [config/sections.py](../backend/app/config/sections.py) 派生，不再各自硬编码。
 
@@ -144,3 +146,6 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 - CoderAgent 在“超过重试次数 / 对话轮次”分支返回字符串而非 `CoderToWriter`，调用方若取 `.code_response` 会抛 `AttributeError`。
 - `/open_folder` 在 Linux 使用 `open` 命令，容器/服务器环境下不可用。
 - `get_config_template` 仅实现 `CHINA`，`AMERICAN` 回退并告警（产品取舍未定）。
+- 视觉摘要链路以 mock 的 OpenAI 兼容响应验证，沙箱无 `DASHSCOPE_API_KEY`，真实 Qwen-VL 调用质量与耗时未验证。
+- pdf/docx 内嵌图片只接受 png/jpg/jpeg（按 PIL 嗅探），emf/wmf 等矢量图跳过；扫描版 pdf 没有文本层时，题目内容完全依赖视觉摘要。
+- 视觉摘要按内容 hash 缓存在进程内（上限 256 条），多 worker 部署时同一图片可能在不同进程各调用一次。

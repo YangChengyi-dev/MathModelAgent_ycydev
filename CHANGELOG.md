@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 图像阶段 C：接入 Qwen-VL 视觉摘要（2026-12）
+
+- `297da79` feat(vision): 新增 `app/tools/vision.py`，经 litellm 调用 Qwen-VL（DashScope OpenAI 兼容模式，无前缀自动补 `openai/`）；新增 `VISION_MODEL`（默认 `qwen-vl-plus`）/`VISION_API_KEY`/`VISION_BASE_URL` 与 `VISION_MAX_IMAGES`/`VISION_MAX_RETRIES`/`VISION_TIMEOUT`；`vision_configured()` 改为模型与 Key 同时存在才为真，未配置时保持「人工图片说明」回退。摘要按内容 sha256 去重并写进程内缓存，失败按配置重试，状态 `success/failed/unconfigured/skipped`。
+- `297da79` feat(attachments): pdf（`pypdf` 的 `page.images`）与 docx（`word/media`）内嵌图片统一登记，记录 `source`/`page`/`content_hash`，单文件上限 20 张，不支持格式（emf/wmf）跳过；视觉摘要优先于占位提示进入【题目图片】上下文，用户说明优先且不再调用视觉模型。
+- `cd703eb` feat(api): `/attachments/parse` 与 `/modeling` 接入视觉摘要：提交前解析即触发（同一图片缓存复用，只调用一次），摘要落盘 `attachments.json`，随 `ques_all` 进入拆题、建模与写作上下文；`warnings` 透出视觉失败原因。
+- `c34846a` feat(frontend): 附件卡片显示图片来源（独立上传 / PDF 第 N 页 / DOCX 内嵌）与视觉状态，摘要预填为可编辑文本；提交时只发送用户实际改过的说明，避免重复计费。
+- 未新增依赖：复用已有 `litellm`、`pypdf`、`Pillow`（matplotlib 传递依赖）。
+
 ### 图像阶段 B：题目解析与图片通道（2026-12）
 
 - `614a30c` feat(attachments): 新增 `app/tools/attachment_parser.py`——pdf(pypdf)/docx(标准库)/md/txt 抽取正文，png/jpg 落盘登记并启发式分类 `diagram`/`photo`/`unknown`，生成 `attachments.json`；解析失败只记状态不阻断。新增依赖 `pypdf>=7.2.0`（纯 Python），docx 不引入 python-docx。
@@ -43,12 +51,14 @@
 ### 不兼容变更
 
 - 无。WebSocket 事件与 Redis 消息结构未改动；`/writer_seque` 返回内容与改动前一致。
-- 新增可选环境变量 `DOCX_REFERENCE_DOC`（默认空 = 原导出行为）、`VISION_MODEL`（默认空 = 未配置视觉模型），无需迁移。
-- `/modeling` 返回体新增 `attachments` / `warnings` / `vision_configured` 三个字段，旧前端忽略即可。
+- 新增可选环境变量 `DOCX_REFERENCE_DOC`（默认空 = 原导出行为）；`VISION_MODEL` 默认值由空改为 `qwen-vl-plus`，但只有同时配置 `VISION_API_KEY` 才会启用视觉模型，未配置时行为与上一版一致；另有 `VISION_BASE_URL`（默认 DashScope 兼容地址）、`VISION_MAX_IMAGES`、`VISION_MAX_RETRIES`、`VISION_TIMEOUT`，无需迁移。
+- `/modeling` 返回体新增 `attachments` / `warnings` / `vision_configured` 三个字段，旧前端忽略即可；`attachments` 元素新增 `source`/`page`/`vision_*` 字段，旧前端忽略即可。
 
 ### 已知问题
 
 - `app/tests/test_common_utils.py::test_split_footnotes` 为改造前既有失败（`split_footnotes` 不清理正文中的内联 `[^1]` 标记），未在本次范围内修复。
 - CoderAgent 超限分支返回字符串而非 `CoderToWriter`，调用方取 `.code_response` 会异常（见 `docs/architecture.md` 第 8 节）。
 - 美赛（`AMERICAN`）模板尚未实现，服务端回退 `CHINA`。
-- 视觉模型未接入：图片只能通过启发式分类与用户文字说明参与建模/写作；pdf/docx 中的内嵌图片暂不提取。
+- 视觉摘要仅以 mock 的 OpenAI 兼容响应验证（沙箱无 `DASHSCOPE_API_KEY`，真实 Qwen-VL 调用跳过），成图质量的真实效果待有 Key 环境复核。
+- 内嵌图片只支持 png/jpg/jpeg（PIL 嗅探），emf/wmf 跳过；扫描版 pdf 无文本层时完全依赖视觉摘要。
+- 视觉摘要缓存为进程内内存（上限 256 条），多 worker 部署时同一图片可能各调用一次。

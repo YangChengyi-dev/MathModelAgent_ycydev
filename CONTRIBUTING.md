@@ -30,6 +30,7 @@
 | `api` | `routers/`、`schemas/` |
 | `ws` | WebSocket 与 Redis 消息 |
 | `tools` | `app/tools/`（解释器、检索） |
+| `vision` | `app/tools/vision.py`、视觉模型配置与题目图片摘要 |
 | `deploy` | Docker、compose、nginx、环境变量 |
 | `frontend` | `frontend/src/` |
 | `docs` | `docs/`、`README`、规则文件 |
