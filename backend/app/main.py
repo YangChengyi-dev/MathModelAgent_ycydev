@@ -2,7 +2,13 @@ from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 import os
-from app.routers import modeling_router, ws_router, common_router, files_router
+from app.routers import (
+    modeling_router,
+    ws_router,
+    common_router,
+    files_router,
+    health_router,
+)
 from app.utils.log_util import logger
 from app.config.setting import settings
 from app.services.redis_manager import redis_manager
@@ -44,6 +50,7 @@ app.include_router(modeling_router.router)
 app.include_router(ws_router.router)
 app.include_router(common_router.router)
 app.include_router(files_router.router)
+app.include_router(health_router.router)
 
 
 # 跨域 CORS

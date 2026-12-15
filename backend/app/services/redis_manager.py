@@ -1,5 +1,6 @@
 import redis.asyncio as aioredis
 from typing import Optional
+import asyncio
 import json
 from pathlib import Path
 from app.config.setting import settings
@@ -24,6 +25,16 @@ class RedisManager:
             )
         logger.info(f"Redis 连接建立成功: {self.redis_url}")
         return self._client
+
+    async def ping(self, timeout: float | None = None) -> bool:
+        """探测 Redis 连通性；不可用时返回 False，不抛异常（供 /healthz 使用）"""
+        try:
+            client = await self.get_client()
+            await asyncio.wait_for(client.ping(), timeout=timeout or 2.0)
+            return True
+        except Exception as e:
+            logger.warning(f"Redis 探测失败: {e}")
+            return False
 
     async def set(self, key: str, value: str):
         """设置Redis键值对"""
