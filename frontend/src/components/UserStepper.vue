@@ -21,7 +21,6 @@ import { useTaskStore } from '@/stores/task'
 const taskStore = useTaskStore()
 
 const currentStep = ref(1)
-const fileUploaded = ref(true)
 
 // 表单数据
 const uploadedFiles = ref<File[]>([])
@@ -53,6 +52,20 @@ const selectConfig = [
 // 添加状态控制
 const showUploadSuccess = ref(false)
 
+// 本题没有数据文件时跳过上传
+const noDataFile = ref(false)
+
+// 提交失败提示（不再静默吞掉错误）
+const submitError = ref('')
+
+const toggleNoDataFile = () => {
+  noDataFile.value = !noDataFile.value
+  if (noDataFile.value) {
+    uploadedFiles.value = []
+    showUploadSuccess.value = false
+  }
+}
+
 // 提交任务
 const showSubmitSuccess = ref(false)
 
@@ -76,7 +89,7 @@ const handleFileUpload = (event: Event) => {
   const input = event.target as HTMLInputElement
   if (input.files && input.files.length > 0) {
     uploadedFiles.value = Array.from(input.files)
-    fileUploaded.value = true
+    noDataFile.value = false
     showUploadSuccess.value = true // 显示提示
     setTimeout(() => {
       showUploadSuccess.value = false // 3秒后自动隐藏
@@ -87,21 +100,15 @@ const handleFileUpload = (event: Event) => {
 const router = useRouter()
 
 const handleSubmit = async () => {
+  submitError.value = ''
   try {
-    if (uploadedFiles.value.length === 0) {
-      throw new Error('请先上传文件')
-    }
-    console.log(selectedOptions.value)
-    console.log(question.value)
-    console.log(uploadedFiles.value)
-
     const response = await submitModelingTask(
       {
         ques_all: question.value,
         comp_template: selectedOptions.value.template,
         format_output: selectedOptions.value.format
       },
-      uploadedFiles.value
+      noDataFile.value ? [] : uploadedFiles.value
     )
 
     taskId.value = response?.data?.task_id ?? null
@@ -116,7 +123,7 @@ const handleSubmit = async () => {
     // 这里可以添加跳转或状态更新逻辑
   } catch (error) {
     console.error('任务提交失败:', error)
-    // 这里可以添加错误处理逻辑
+    submitError.value = error instanceof Error ? error.message : '任务提交失败，请稍后重试'
   }
 }
 </script>
@@ -172,10 +179,16 @@ const handleSubmit = async () => {
                 </li>
               </ul>
             </div>
+            <div v-else-if="noDataFile" class="text-sm text-muted-foreground mt-1">
+              已选择「本题无数据文件」，将直接进入题目输入
+            </div>
           </div>
         </div>
-        <div class="mt-4 flex justify-end">
-          <Button :disabled="!fileUploaded" @click="nextStep" size="sm">
+        <div class="mt-4 flex items-center justify-between">
+          <Button variant="outline" size="sm" @click="toggleNoDataFile">
+            {{ noDataFile ? '改为上传数据文件' : '本题无数据文件' }}
+          </Button>
+          <Button @click="nextStep" size="sm">
             下一步
           </Button>
         </div>
@@ -207,6 +220,12 @@ const handleSubmit = async () => {
               </Select>
             </div>
           </div>
+        </div>
+        <div v-if="submitError" class="mt-3">
+          <Alert variant="destructive">
+            <AlertTitle>提交失败</AlertTitle>
+            <AlertDescription>{{ submitError }}</AlertDescription>
+          </Alert>
         </div>
         <div class="mt-4 flex justify-between">
           <Button variant="outline" @click="prevStep" size="sm">
