@@ -140,9 +140,17 @@ def md_2_docx(task_id: str, work_dir: str | None = None):
 
 
 def split_footnotes(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """把脚注定义块从正文里拆出，供流式正文展示使用
+
+    调用方（`core/llm/llm.py` 的 Writer 分支）只用返回的正文，前端也没有脚注渲染区，
+    所以正文里不能留下悬空的裸引用标记 `[^1]`；而提示词要求引用写成句末
+    `[^1]: 完整引用` 的内联形式，这类带定义的内联引用要原样保留。
+    """
     main_text = re.sub(
         r"\n\[\^\d+\]:.*?(?=\n\[\^|\n\n|\Z)", "", text, flags=re.DOTALL
     ).strip()
+    # 去掉没有对应定义可展示的裸引用标记，保留后面紧跟冒号的内联完整引用
+    main_text = re.sub(r"\[\^\d+\](?!:)", "", main_text).strip()
 
     # 匹配脚注定义
     footnotes = re.findall(r"\[\^(\d+)\]:\s*(.+?)(?=\n\[\^|\n\n|\Z)", text, re.DOTALL)
