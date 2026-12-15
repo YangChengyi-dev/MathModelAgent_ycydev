@@ -55,9 +55,15 @@ class Settings(BaseSettings):
     # Word 官方模板（.docx）路径，供 pypandoc --reference-doc 使用；
     # 留空或文件缺失时回退 pypandoc 默认样式。模板文件不入库，由使用者自行放置
     DOCX_REFERENCE_DOC: str = ""
-    # 视觉模型：本轮不接入，留空表示「未配置视觉模型」，
-    # 题目含图片且无文字说明时会明确提示用户补充图片说明
-    VISION_MODEL: str = ""
+    # 视觉模型（Qwen-VL / DashScope OpenAI 兼容模式）：
+    # 只有 MODEL 与 API_KEY 同时非空才视为「已配置」，否则保持人工图片说明回退路径
+    VISION_MODEL: str = "qwen-vl-plus"
+    VISION_API_KEY: str = ""
+    VISION_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    # 成本控制：单任务最多解析几张图、单张图失败重试次数与调用超时（秒）
+    VISION_MAX_IMAGES: int = 8
+    VISION_MAX_RETRIES: int = 2
+    VISION_TIMEOUT: int = 120
     OPENALEX_EMAIL: Optional[str] = None
 
     model_config = SettingsConfigDict(
