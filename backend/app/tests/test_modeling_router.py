@@ -3,18 +3,49 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import ExitStack
 from unittest import mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app.config.setting import settings
 from app.routers import modeling_router as mr
 from app.routers.modeling_router import _parse_image_descriptions
+from app.tools import vision
 
 app = FastAPI()
 app.include_router(mr.router)
 client = TestClient(app)
+
+
+class _VisionMessage:
+    def __init__(self, content):
+        self.content = content
+
+
+class _VisionChoice:
+    def __init__(self, content):
+        self.message = _VisionMessage(content)
+
+
+class _VisionResponse:
+    def __init__(self, content):
+        self.choices = [_VisionChoice(content)]
+
+
+_VISION_SUMMARY = json.dumps(
+    {
+        "image_type": "折线图",
+        "axes": "横轴：年份；纵轴：销量",
+        "data_points": ["逐年上升"],
+        "text": ["图1 销量趋势"],
+        "formulas": [],
+        "notes": "",
+    },
+    ensure_ascii=False,
+)
 
 
 def _png_bytes(size=(160, 160), color=(255, 255, 255)) -> bytes:
@@ -147,6 +178,134 @@ class TestModelingRouteUpload(unittest.TestCase):
             self.assertEqual(body["attachments"], [])
             self.assertEqual(body["warnings"], [])
             self.assertEqual(task.call_args.args[1], "纯文本题目")
+
+
+class TestVisionAnnotationFlow(unittest.TestCase):
+    """视觉模型接入后的接口行为：摘要返回、上下文注入、缓存复用"""
+
+    def setUp(self):
+        vision.reset_cache()
+        self.addCleanup(vision.reset_cache)
+
+    def _configure_vision(self, stack: ExitStack):
+        stack.enter_context(mock.patch.object(settings, "VISION_MODEL", "qwen-vl-plus"))
+        stack.enter_context(mock.patch.object(settings, "VISION_API_KEY", "sk-test"))
+        stack.enter_context(
+            mock.patch.object(
+                settings,
+                "VISION_BASE_URL",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            )
+        )
+
+    def test_parse_route_returns_vision_summary(self):
+        with ExitStack() as stack:
+            self._configure_vision(stack)
+            call = stack.enter_context(
+                mock.patch.object(
+                    vision,
+                    "acompletion",
+                    new=mock.AsyncMock(return_value=_VisionResponse(_VISION_SUMMARY)),
+                )
+            )
+            response = client.post(
+                "/attachments/parse",
+                files=[("files", ("fig.png", _png_bytes(), "image/png"))],
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        image = body["attachments"][0]
+        self.assertTrue(body["vision_configured"])
+        self.assertEqual(image["vision_status"], "success")
+        self.assertIn("折线图", image["vision_summary_text"])
+        self.assertEqual(call.call_count, 1)
+        self.assertFalse(any("未配置视觉模型" in w for w in body["warnings"]))
+
+    def test_modeling_reuses_cached_summary(self):
+        png = _png_bytes(color=(10, 20, 30))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with ExitStack() as stack:
+                self._configure_vision(stack)
+                call = stack.enter_context(
+                    mock.patch.object(
+                        vision,
+                        "acompletion",
+                        new=mock.AsyncMock(return_value=_VisionResponse(_VISION_SUMMARY)),
+                    )
+                )
+                # 提交前解析已经调用过一次视觉模型
+                client.post(
+                    "/attachments/parse",
+                    files=[("files", ("fig.png", png, "image/png"))],
+                )
+                stack.enter_context(
+                    mock.patch.object(mr, "create_work_dir", return_value=tmp_dir)
+                )
+                stack.enter_context(
+                    mock.patch.object(mr.redis_manager, "set", new=mock.AsyncMock())
+                )
+                task = stack.enter_context(
+                    mock.patch.object(mr, "run_modeling_task_async", new=mock.MagicMock())
+                )
+                response = client.post(
+                    "/modeling",
+                    data={
+                        "ques_all": "题目背景",
+                        "comp_template": "CHINA",
+                        "format_output": "Markdown",
+                    },
+                    files=[("files", ("fig.png", png, "image/png"))],
+                )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(call.call_count, 1)
+            ques_all = task.call_args.args[1]
+            self.assertIn("视觉摘要来自 qwen-vl-plus", ques_all)
+            self.assertIn("逐年上升", ques_all)
+
+            with open(
+                os.path.join(tmp_dir, "attachments.json"), "r", encoding="utf-8"
+            ) as f:
+                saved = json.load(f)["attachments"]
+            image = next(item for item in saved if item["kind"] == "image")
+            self.assertEqual(image["vision_status"], "success")
+            self.assertIn("逐年上升", image["vision_summary_text"])
+
+    def test_description_overrides_vision_and_saves_cost(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with ExitStack() as stack:
+                self._configure_vision(stack)
+                call = stack.enter_context(
+                    mock.patch.object(vision, "acompletion", new=mock.AsyncMock())
+                )
+                stack.enter_context(
+                    mock.patch.object(mr, "create_work_dir", return_value=tmp_dir)
+                )
+                stack.enter_context(
+                    mock.patch.object(mr.redis_manager, "set", new=mock.AsyncMock())
+                )
+                task = stack.enter_context(
+                    mock.patch.object(mr, "run_modeling_task_async", new=mock.MagicMock())
+                )
+                response = client.post(
+                    "/modeling",
+                    data={
+                        "ques_all": "题目背景",
+                        "comp_template": "CHINA",
+                        "format_output": "Markdown",
+                        "image_descriptions": json.dumps(
+                            {"fig.png": "折线图：销量逐年上升"}
+                        ),
+                    },
+                    files=[("files", ("fig.png", _png_bytes(), "image/png"))],
+                )
+
+            call.assert_not_called()
+            body = response.json()
+            image = next(a for a in body["attachments"] if a["kind"] == "image")
+            self.assertEqual(image["description"], "折线图：销量逐年上升")
+            self.assertIn("销量逐年上升", task.call_args.args[1])
 
 
 if __name__ == "__main__":

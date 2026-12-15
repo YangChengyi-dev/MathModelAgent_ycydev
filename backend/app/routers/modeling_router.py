@@ -24,8 +24,8 @@ from app.tools.attachment_parser import (
     parse_attachments,
     save_attachments,
     summarize_attachments,
-    vision_configured,
 )
+from app.tools.vision import annotate_attachments, vision_configured
 
 router = APIRouter()
 
@@ -61,15 +61,21 @@ async def _read_uploads(files: list | None) -> list[tuple[str, bytes]]:
 
 @router.post("/attachments/parse")
 async def parse_attachment_files(files: list[UploadFile] = File(default=None)):
-    """解析题目附件并返回状态/分类，不创建任务（供前端提交前预览）"""
+    """解析题目附件并返回状态/分类，不创建任务（供前端提交前预览）
+
+    已配置视觉模型时顺带生成图片摘要；摘要按内容 hash 缓存在进程内，
+    提交任务时同一张图不会再次调用视觉模型。
+    """
     uploads = await _read_uploads(files)
     with tempfile.TemporaryDirectory() as tmp_dir:
         attachments = parse_attachments(uploads, tmp_dir)
+        vision_warnings = await annotate_attachments(attachments, tmp_dir)
+        save_attachments(tmp_dir, attachments)
         _, warnings = build_attachment_context(attachments)
 
     return {
         "attachments": summarize_attachments(attachments, with_preview=True),
-        "warnings": warnings,
+        "warnings": vision_warnings + warnings,
         "vision_configured": vision_configured(),
     }
 
@@ -152,13 +158,17 @@ async def modeling(
     else:
         logger.warning("没有上传文件")
 
-    # 附件解析：文本进入题目上下文，图片登记元数据 + 图片文字说明
+    # 附件解析：文本进入题目上下文，图片登记元数据 + 用户说明 / 视觉摘要
     descriptions, description_warning = _parse_image_descriptions(image_descriptions)
     attachments = parse_attachments(uploads, work_dir) if uploads else []
+    vision_warnings: list[str] = []
     if attachments:
+        # 用户填写的说明优先，已说明的图片不再调用视觉模型
         apply_image_descriptions(attachments, descriptions)
+        vision_warnings = await annotate_attachments(attachments, work_dir)
         save_attachments(work_dir, attachments)
     attachment_context, warnings = build_attachment_context(attachments)
+    warnings = vision_warnings + warnings
     if description_warning:
         warnings.insert(0, description_warning)
     if attachment_context:
