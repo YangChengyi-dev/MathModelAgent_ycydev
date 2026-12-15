@@ -1,0 +1,136 @@
+# 架构与接口契约
+
+本文描述 MathModelAgent 的模块边界与对外契约，是前后端、以及后续改造的对照基准。
+文中路径均指向仓库中的真实文件；改动接口或消息结构时请同步更新本文与 `CHANGELOG.md`。
+
+## 1. 系统概览
+
+```
+浏览器 (Vue3 SPA)
+   │  HTTP /api/*            │ WebSocket /ws/task/{task_id}
+   ▼                         ▼
+FastAPI (backend/app/main.py)
+   │  BackgroundTasks 触发 MathModelWorkFlow
+   ▼
+core/workflow.py ──► agents/CoordinatorAgent ─► ModelerAgent ─► CoderAgent ─► WriterAgent
+   │                        │                       │              │
+   │                        │                       │              └─ tools/local_interpreter.py | e2b_interpreter.py
+   │                        │                       └─ tools/openalex_scholar.py（文献检索）
+   │                        └─ core/llm/llm_factory.py（litellm 多厂商）
+   ▼
+Redis pub/sub  channel: task:{task_id}:messages ──► routers/ws_router.py ──► 浏览器
+   │
+   ▼
+project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json、validation.json、图片/数据）
+   └─ 以 /static 挂载（backend/app/main.py）
+```
+
+一次任务的主链路：
+
+1. `POST /modeling`（[modeling_router.py](../backend/app/routers/modeling_router.py)）创建 `task_id`、落盘上传文件、写入 Redis 键 `task_id:{task_id}`，随后用 `BackgroundTasks` 启动 `run_modeling_task_async`。
+2. 前端用 `task_id` 连接 WebSocket，后端订阅 Redis 频道并转发消息。
+3. `core/workflow.py` 依次执行拆题 → 建模 → 逐章节“代码手求解 + 论文手写作” → 收尾章节写作 → `save_result()` → 成稿校验 → `md_2_docx()`。
+4. 产物落在 `project/work_dir/{task_id}/`，前端通过 `/static/{task_id}/...` 读取。
+
+## 2. 模块边界
+
+| 模块 | 路径 | 职责 | 不负责 |
+| --- | --- | --- | --- |
+| 入口与装配 | [backend/app/main.py](../backend/app/main.py) | FastAPI 实例、CORS、`/static` 挂载、Redis 启动自检 | 业务编排 |
+| HTTP 路由 | [backend/app/routers/](../backend/app/routers) | 参数校验、任务创建、文件查询、配置查询 | Agent 逻辑 |
+| WebSocket | [backend/app/routers/ws_router.py](../backend/app/routers/ws_router.py) | 连接鉴权（Redis 键存在性）、Redis pub/sub → WS 转发 | 生成消息内容 |
+| 主流程 | [backend/app/core/workflow.py](../backend/app/core/workflow.py) | 编排四个 Agent、图片注册、成稿落盘与校验 | 单步实现细节 |
+| 流程提示词 | [backend/app/core/flows.py](../backend/app/core/flows.py) | 求解/写作子任务的 prompt 组装、章节顺序派生 | 调用 LLM |
+| Agent | [backend/app/core/agents/](../backend/app/core/agents) | Coordinator / Modeler / Coder / Writer 各自工具循环 | 进程级调度 |
+| LLM 工厂 | [backend/app/core/llm/](../backend/app/core/llm) | 按角色绑定 api_key / model / base_url（litellm） | 业务语义 |
+| 执行器 | [backend/app/tools/](../backend/app/tools) | 本地 Jupyter kernel 与 E2B 沙盒、notebook 序列化、文献检索 | 写作内容 |
+| 章节顺序 | [backend/app/config/sections.py](../backend/app/config/sections.py) | 从 `md_template.toml` 的 `section_order` 派生章节顺序 | 章节模板文案 |
+| 成稿校验 | [backend/app/core/paper_validator.py](../backend/app/core/paper_validator.py) | res.md 的图片/章节/公式/表格检查（非阻断） | 修复内容 |
+| 数据模型 | [backend/app/schemas/](../backend/app/schemas) | HTTP、WS、A2A 的数据结构 | 业务校验之外的处理 |
+| 消息通道 | [backend/app/services/redis_manager.py](../backend/app/services/redis_manager.py) | 发布/订阅、消息落盘 `logs/messages/{task_id}.json` | 前端展示 |
+| 前端 | [frontend/src/](../frontend/src) | 提交任务、WS 订阅、结果展示（`utils/websocket.ts`、`stores/task.ts`） | 建模计算 |
+
+## 3. HTTP 接口契约
+
+同源部署下前端基址为 `/api`（[frontend/src/utils/request.ts](../frontend/src/utils/request.ts)，由 nginx 或 vite dev proxy 去掉 `/api` 前缀）；跨域部署时可覆盖 `VITE_API_BASE_URL`。
+
+| 方法 | 路径（后端真实路由） | 入参 | 返回 | 说明 |
+| --- | --- | --- | --- | --- |
+| GET | `/` | - | `{"message": "Hello World"}` | 健康检查 |
+| GET | `/config` | - | 环境、四组模型角色 + default 的 `model`/`base_url`、`max_chat_turns`、`max_retries`、`cors_allow_origins` | 不返回任何密钥 |
+| GET | `/writer_seque` | - | `string[]`（章节键数组，如 `["firstPage", ..., "judge"]`） | 前端用于给写作内容排序 |
+| GET | `/track` | `task_id` | `null` | 未实现（占位） |
+| POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选） | `{"task_id", "status": "processing"}` | 主入口；无附件也允许提交 |
+| POST | `/example` | JSON: `example_id`、`source` | `{"task_id", "status": "processing"}` | 跑 `app/example/example/<source>` 样例 |
+| GET | `/files` | `task_id` | `{"files": string[]}` | 列出工作目录文件 |
+| GET | `/open_folder` | `task_id` | `{"message", "work_dir"}` | 仅本机桌面环境可用 |
+| GET | `/static/{task_id}/{filename}` | - | 静态文件 | `project/work_dir` 的挂载点 |
+
+枚举取值来自 [schemas/enums.py](../backend/app/schemas/enums.py)：`CompTemplate` = `CHINA` / `AMERICAN`（当前未支持美赛模板，服务端显式回退 CHINA 并告警），`FormatOutPut` = `Markdown` / `LaTeX`。
+
+> 注意：`/writer_seque` 实际返回裸数组，而前端类型声明为 `{ writer_seque: string[] }`（[frontend/src/apis/commonApi.ts](../frontend/src/apis/commonApi.ts)），前端用 `Array.isArray(res.data)` 兼容。改动时以实际返回为准。
+
+## 4. WebSocket 事件契约
+
+- 后端路由：`/task/{task_id}`（[ws_router.py](../backend/app/routers/ws_router.py)）。前端连接 `/ws/task/{task_id}`，由 nginx / vite dev proxy 去掉 `/ws` 前缀转发。
+- 连接前置条件：Redis 中存在键 `task_id:{task_id}`，否则以 `1008 Task not found` 关闭。
+- 后端订阅 Redis 频道 `task:{task_id}:messages`，把消息原样 JSON 转发给浏览器；**前端目前不使用该连接发送业务消息**（`TaskWebSocket.send` 仅保留能力）。
+- 服务端只发不收，消息结构定义在 [schemas/response.py](../backend/app/schemas/response.py)，公共字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | uuid4，消息唯一标识 |
+| `msg_type` | `system` / `agent` / `user` / `tool` |
+| `content` | 文本内容（`SystemMessage` 使用） |
+
+按类型细分：
+
+| `msg_type` | 关键字段 | 产生位置 |
+| --- | --- | --- |
+| `system` | `type`: `info` / `warning` / `success` / `error` | `workflow.py`、各 Agent 的进度与错误提示 |
+| `agent` | `agent_type`: `CoordinatorAgent` / `ModelerAgent` / `CoderAgent` / `WriterAgent`；`WriterMessage` 额外带 `sub_title` | 各 Agent |
+| `tool` | `tool_name`: `execute_code` / `search_scholar`；`input`；`output`（`OutputItem[]`：`stdout` / `stderr` / `result` / `error`） | 代码执行、文献检索 |
+
+约束：新增/修改事件字段必须在本文登记，并确认 [frontend/src/stores/task.ts](../frontend/src/stores/task.ts) 的消费逻辑兼容。
+
+## 5. Redis 使用
+
+| 键 / 频道 | 类型 | 用途 | 过期 |
+| --- | --- | --- | --- |
+| `task_id:{task_id}` | string | 任务存在性标记，WS 连接时校验 | 36000s |
+| `task:{task_id}:messages` | pub/sub channel | 任务进度消息广播 | - |
+| `logs/messages/{task_id}.json` | 文件 | 消息追加落盘，便于排查 | - |
+
+## 6. A2A 数据结构
+
+定义在 [schemas/A2A.py](../backend/app/schemas/A2A.py)，是 Agent 之间的交接契约：
+
+| 结构 | 字段 | 由谁产出 → 谁消费 |
+| --- | --- | --- |
+| `CoordinatorToModeler` | `questions: dict`、`ques_count: int` | CoordinatorAgent → ModelerAgent |
+| `ModelerToCoder` | `questions_solution: dict[str, str]` | ModelerAgent → CoderAgent / Flows |
+| `CoderToWriter` | `code_response`、`code_output`、`created_images: list[str]`、`image_captions: dict[str, str]` | CoderAgent → WorkFlow（登记图片注册表） |
+| `WriterResponse` | `response_content`、`footnotes` | WriterAgent → UserOutput |
+
+`image_captions` 由 CoderAgent 的 `record_image_captions` 工具回传（[core/functions.py](../backend/app/core/functions.py)），缺失时由 [core/image_registry.py](../backend/app/core/image_registry.py) 按文件名派生图题。
+
+## 7. 产物与章节
+
+`project/work_dir/{task_id}/` 下：
+
+| 文件 | 说明 |
+| --- | --- |
+| `res.json` | 各章节写作结果（`UserOutput.res`） |
+| `res.md` | 拼接后的成稿，含参考文献与图片引用 |
+| `res.docx` | `md_2_docx` 导出，可配置 `DOCX_REFERENCE_DOC` 指定官方模板 |
+| `images.json` | 图片注册表：`section` / `filename` / `caption` / `source` / `exists` |
+| `validation.json` | 成稿校验结果：`passed` + `issues` |
+| `notebook.ipynb` | 代码执行记录 |
+
+章节顺序的唯一来源是 [config/md_template.toml](../backend/app/config/md_template.toml) 顶部的 `section_order`（`"ques{n}"` 按题目数展开），`core/flows.py` 与 `models/user_output.py` 均通过 [config/sections.py](../backend/app/config/sections.py) 派生，不再各自硬编码。
+
+## 8. 已知不一致（待后续处理）
+
+- CoderAgent 在“超过重试次数 / 对话轮次”分支返回字符串而非 `CoderToWriter`，调用方若取 `.code_response` 会抛 `AttributeError`。
+- `/open_folder` 在 Linux 使用 `open` 命令，容器/服务器环境下不可用。
+- `get_config_template` 仅实现 `CHINA`，`AMERICAN` 回退并告警（产品取舍未定）。
