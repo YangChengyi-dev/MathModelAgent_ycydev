@@ -13,16 +13,18 @@ alwaysApply: false
 - 路由：vue-router
 - UI 组件库：（如 lucide-vue-next,shadcn-vue ）
 - 样式：Tailwind CSS
-- 网络请求：Axios，统一封装于 `src/utils/request.ts`
+- 网络请求：Axios，统一封装于 `src/utils/request.ts`，默认基址 `/api`
+- 实时通信：WebSocket 客户端 `src/utils/websocket.ts`，由 `src/stores/task.ts` 建立连接
+- 包管理器：pnpm（Node 20），构建命令 `pnpm run build`
 
 ## 前端用户使用流程
-1. **登录**：用户访问系统后，首先进入登录页（/login），输入账号信息完成登录。
-2. **上传数据**：登录后进入主页面（如 /chat），点击"开始新任务"或相关入口，进入任务流程。
-3. **上传数据集**：在任务流程第一步，用户可拖拽或选择本地数据文件（支持 .txt、.csv、.xlsx 等格式）上传。
-4. **输入题目**：上传数据后，进入第二步，用户需粘贴完整的竞赛题目描述。
-5. **选择参数**：用户可选择建模模板（如"国赛"/"美赛"）、输出格式（Markdown/LaTeX）、语言（中文/英文）等参数。
-6. **提交任务**：填写完毕后点击"提交"，系统将自动分配任务编号并跳转到任务详情页。
-7. **查看结果**：用户可在任务详情页查看建模进度、AI 生成的代码、分析报告、论文等内容。
+1. **登录（占位）**：`/login` 页面为占位页，当前没有后端鉴权，可直接访问 `/chat`。
+2. **进入主页面（/chat）**：通过 UserStepper 组件分步操作。
+3. **上传数据集（可选）**：任务流程第一步可拖拽或选择本地数据文件（支持 .txt、.csv、.xlsx 等格式）；「本题无数据文件」可直接进入下一步，附件不是必填项。
+4. **输入题目**：粘贴完整的竞赛题目描述。
+5. **选择参数**：可选择题建模模板（国赛 / 美赛；美赛模板暂未实现，服务端回退国赛并告警）、输出格式（Markdown / LaTeX）。
+6. **提交任务**：`POST /modeling`（经 `/api` 前缀），成功后跳转到任务详情页。
+7. **查看结果**：任务详情页通过 WebSocket 接收进度，展示代码、分析报告与论文。
 8. **历史任务**：侧边栏可访问历史任务，随时回溯和查看过往建模结果。
 
 
@@ -32,17 +34,19 @@ alwaysApply: false
     - `main.ts`：应用入口，挂载 App 并注册路由、Pinia。
     - `App.vue`：根组件，渲染 `<router-view />`。
     - `assets/`：静态资源，如图片、全局样式。
-    - `components/`：通用组件，含业务组件和 UI 组件（`ui/` 子目录）。
-    - `pages/`：页面级组件，按路由分目录组织（如 `chat/`、`login/`、`task/` 等）。
+    - `components/`：通用组件，含业务组件（`UserStepper.vue`、`NotebookArea.vue`、`AgentEditor/` 等）和 UI 组件（`ui/` 子目录）。
+    - `pages/`：页面级组件，按路由分目录组织（`chat/`、`task/`、`example/`、`login/`、`test/`）。
     - `router/`：路由配置，`index.ts` 定义所有页面路由。
+    - `stores/`：Pinia 状态，`task.ts` 管理任务状态与 WebSocket 连接。
     - `apis/`：API 封装，按业务拆分（如 `commonApi.ts`、`submitModelingApi.ts`）。
-    - `utils/`：工具函数（如 `request.ts` 封装 axios，`lib/utils.ts` 提供 cn 等工具）。
+    - `utils/`：`request.ts`（axios 封装）、`websocket.ts`（WS 客户端）、`lib/utils.ts`（cn 等工具）。
     - `lib/`：通用逻辑/工具库。
   - `public/`：静态资源目录。
   - `index.html`：主 HTML 文件。
   - `package.json`：依赖与脚本。
-  - `vite.config.ts`：Vite 配置。
+  - `vite.config.ts`：Vite 配置（dev proxy 转发 `/api`、`/ws`、`/static`）。
   - `tailwind.config.js`：Tailwind 配置。
+  - `.env.example`：前后端基址与 WS 地址配置说明。
 
 ## 组件开发
 - vue3 使用组合式 api
@@ -58,9 +62,10 @@ alwaysApply: false
 - 推荐页面只做数据流转和布局，具体业务逻辑下沉到组件。
 
 ## API 调用
-- 所有接口请求统一通过 `src/utils/request.ts` 封装的 axios 实例发起。
+- 所有接口请求统一通过 `src/utils/request.ts` 封装的 axios 实例发起，基址默认 `/api`（同源反代），可用 `VITE_API_BASE_URL` 覆盖。
 - 每个业务模块可在 `src/apis/` 下新建对应的 API 文件，导出函数供页面/组件调用。
 - 支持请求/响应拦截，可在拦截器中统一处理 token、错误提示等。
+- WebSocket 地址由 `location.host` 推导为 `ws(s)://<host>/ws`，可用 `VITE_WS_URL` 覆盖；不要写死 `localhost`。
 
 ## 样式体系
 - 主题色、圆角等通过 CSS 变量和 Tailwind 配置扩展。
@@ -73,5 +78,6 @@ alwaysApply: false
 - TypeScript 路径别名 `@` 指向 `src/`，详见 `tsconfig.json`。
 - 推荐使用 pnpm 作为包管理器。
 - 代码风格建议遵循官方 Vue 3 + TypeScript 最佳实践。
+- 提交前执行 `pnpm run build`，确认构建与类型检查通过。
 
 如需详细组件/页面开发示例，可参考 `src/pages/chat/index.vue`、`src/components/NotebookArea.vue`、`src/components/ui/button/Button.vue` 等文件。

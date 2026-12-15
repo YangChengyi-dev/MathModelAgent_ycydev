@@ -6,38 +6,55 @@ alwaysApply: false
 # 后端开发规则
 
 ## 目录结构
-- 主要代码位于 `backend/app/`，包含 `main.py`（入口）、`routers/`（API 路由）、`models/`（数据模型）、`schemas/`（请求/响应结构）、`core/`（核心业务）、`utils/`（工具）、`config/`（配置）。
-- 配置文件如 `pyproject.toml`、`setting.py`，以及 Docker 支持。
+- 主要代码位于 `backend/app/`：
+  - `main.py`：入口，装配 CORS、`/static` 挂载、路由与 Redis 启动自检
+  - `routers/`：`common_router.py`、`modeling_router.py`、`files_router.py`、`ws_router.py`
+  - `core/`：`workflow.py`（主流程）、`flows.py`（子任务 prompt）、`prompts.py`、`image_registry.py`、`paper_validator.py`、`agents/`（coordinator/modeler/coder/writer）、`llm/`（litellm 工厂）
+  - `tools/`：`local_interpreter.py`、`e2b_interpreter.py`、`base_interpreter.py`、`notebook_serializer.py`、`openalex_scholar.py`
+  - `services/`：`redis_manager.py`、`ws_manager.py`
+  - `models/`：`user_output.py`（成稿拼接与落盘）
+  - `schemas/`：`request.py`、`response.py`、`A2A.py`、`enums.py`
+  - `config/`：`setting.py`、`md_template.toml`、`sections.py`、`model_config.toml`
+  - `utils/`：`common_utils.py`、`log_util.py` 等
+- 协作规范见仓库根目录 `CONTRIBUTING.md`，接口契约见 `docs/architecture.md`。
 
 ## 技术栈
 - 基于 FastAPI 框架，异步支持。
-- Redis 用于任务状态与消息推送。
-- 日志采用 loguru。
+- Redis 用于任务状态与消息推送（`task:{task_id}:messages` 频道）。
+- 日志采用 loguru（`app/utils/log_util.py`）。
 - 依赖 Pydantic 进行数据校验。
 
 ## 运行环境
-- Python 版本：3.12（`pyproject.toml` 和 `Dockerfile` 均指定）
+- Python 版本：3.12（`pyproject.toml` 和 `Dockerfile` 均指定）。本机若默认 3.13 缺 g++、`shap` 装不上，验证时显式 `--python 3.12`。
 - FastAPI 版本：`fastapi[standard]>=0.115.8`，全项目基于 FastAPI 异步框架开发，广泛使用 async/await。
+- 验证命令：`uv run --python 3.12 ruff check app`、`uv run --python 3.12 python -m unittest discover -s app/tests -p "test_*.py"`。
 
 ## 主要流程
 - 入口 `main.py` 初始化 FastAPI 应用，加载 CORS、静态文件、API 路由。
-- 路由分为 `/modeling/`（建模任务）、`/task/{task_id}`（WebSocket 实时推送）等。
-- 建模任务通过 `modeling.py` 路由，支持文件上传、参数表单，后台异步处理，任务状态通过 Redis 推送。
-- WebSocket 路由 `ws.py` 支持任务进度实时推送，结合 Redis 发布订阅。
+- HTTP 路由（无统一前缀，前端通过 `/api` 反代转发）：
+  - `common_router.py`：`GET /`、`GET /config`、`GET /writer_seque`、`GET /track`（占位）
+  - `modeling_router.py`：`POST /modeling`（表单 + 可选附件）、`POST /example`
+  - `files_router.py`：`GET /files`、`GET /open_folder`
+- WebSocket 路由在 `ws_router.py`，路径 `/task/{task_id}`；前端连接 `/ws/task/{task_id}`，由 nginx / vite dev proxy 去掉 `/ws` 前缀。
+- 建模任务通过 `modeling_router.py` 创建，`BackgroundTasks` 触发 `run_modeling_task_async` → `MathModelWorkFlow` → 收尾 `md_2_docx`。
 
 ## 关键文件说明
-- `core/agents.py`：智能体（Agent）核心实现，包含 ModelerAgent、CoderAgent、WriterAgent。
-- `core/workflow.py`：建模任务主流程，自动分步调用智能体。
-- `utils/redis_manager.py`：Redis 任务与消息管理。
-- `utils/ws_manager.py`：WebSocket 连接管理。
-- `config/setting.py`：环境变量与全局配置。
-- `models/`、`schemas/`：Pydantic 数据结构定义。
+- `core/workflow.py`：建模任务主流程，编排四个 Agent、登记图片、落盘与成稿校验。
+- `core/agents/`：CoordinatorAgent、ModelerAgent、CoderAgent、WriterAgent（各自的工具循环）。
+- `core/flows.py`：求解/写作子任务 prompt 组装，章节顺序从 `config/sections.py` 派生。
+- `core/image_registry.py`：图片注册表 `images.json`，Writer 只能从注册表选图。
+- `core/paper_validator.py`：`res.md` 成稿校验（图片/章节/公式/表格），非阻断。
+- `services/redis_manager.py`：Redis 任务与消息管理（含消息落盘 `logs/messages/{task_id}.json`）。
+- `services/ws_manager.py`：WebSocket 连接管理。
+- `config/setting.py`：环境变量与全局配置（含 `SERVER_HOST`、`CORS_ALLOW_ORIGINS`、`DOCX_REFERENCE_DOC`）。
+- `config/md_template.toml`：章节顺序（`section_order`）与各章节写作模板的唯一来源。
 
 ## 任务与消息机制
 - 每个建模任务分配唯一 task_id，相关状态与消息通过 Redis 管理。
 - WebSocket 订阅 `task:{task_id}:messages` 频道，实时推送任务进度与结果。
 
 ## 约定
-- 新增 API 路由请放在 `routers/`，并在 `main.py` 注册。
-- 新增核心业务逻辑请放在 `core/`，工具函数放在 `utils/`。
-- 配置项统一通过 `config/setting.py` 管理。
+- 新增 API 路由请放在 `routers/`，并在 `main.py` 注册；接口变更同步 `docs/architecture.md`。
+- 新增核心业务逻辑请放在 `core/`，执行/检索能力放在 `tools/`，工具函数放在 `utils/`。
+- 配置项统一通过 `config/setting.py` 管理，新增环境变量同步 `backend/.env.dev.example`。
+- 不随意改动 WebSocket 事件与 Redis 消息结构；确需改动时先在 `docs/architecture.md` 登记并确认前端兼容。
