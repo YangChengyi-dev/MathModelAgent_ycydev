@@ -1,7 +1,15 @@
+import os
+import tempfile
 import unittest
+from unittest import mock
 
+from app.config.setting import settings
 from app.schemas.enums import CompTemplate
-from app.utils.common_utils import get_config_template, split_footnotes
+from app.utils.common_utils import (
+    get_config_template,
+    get_docx_reference_doc,
+    split_footnotes,
+)
 
 
 class TestCommonUtils(unittest.TestCase):
@@ -24,6 +32,25 @@ class TestGetConfigTemplate(unittest.TestCase):
             get_config_template(CompTemplate.AMERICAN),
             get_config_template(CompTemplate.CHINA),
         )
+
+
+class TestDocxReferenceDoc(unittest.TestCase):
+    def test_empty_config_returns_none(self):
+        with mock.patch.object(settings, "DOCX_REFERENCE_DOC", ""):
+            self.assertIsNone(get_docx_reference_doc())
+
+    def test_missing_file_falls_back(self):
+        # 日志用的是 loguru，这里只校验回退结果
+        with mock.patch.object(settings, "DOCX_REFERENCE_DOC", "/nope/template.docx"):
+            self.assertIsNone(get_docx_reference_doc())
+
+    def test_existing_file_returns_absolute_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "template.docx")
+            with open(path, "wb"):
+                pass
+            with mock.patch.object(settings, "DOCX_REFERENCE_DOC", path):
+                self.assertEqual(get_docx_reference_doc(), os.path.abspath(path))
 
 
 if __name__ == "__main__":

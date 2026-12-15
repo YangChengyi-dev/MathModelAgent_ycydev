@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # 留空表示图片等静态资源输出 /static 相对地址（同源部署推荐）；
     # 跨域部署可填 http://host:8000，环境变量可覆盖
     SERVER_HOST: str = ""
+    # Word 官方模板（.docx）路径，供 pypandoc --reference-doc 使用；
+    # 留空或文件缺失时回退 pypandoc 默认样式。模板文件不入库，由使用者自行放置
+    DOCX_REFERENCE_DOC: str = ""
     OPENALEX_EMAIL: Optional[str] = None
 
     model_config = SettingsConfigDict(

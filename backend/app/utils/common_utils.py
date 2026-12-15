@@ -94,6 +94,22 @@ def transform_link(task_id: str, content: str):
     return content
 
 
+def get_docx_reference_doc() -> str | None:
+    """返回可用的 Word 参考模板绝对路径；未配置或文件缺失时返回 None"""
+    path = (settings.DOCX_REFERENCE_DOC or "").strip()
+    if not path:
+        return None
+
+    resolved = path if os.path.isabs(path) else os.path.abspath(path)
+    if not os.path.isfile(resolved):
+        logger.warning(
+            f"未找到 docx 参考模板: {path}（解析为 {resolved}），"
+            "已回退 pypandoc 默认样式"
+        )
+        return None
+    return resolved
+
+
 # TODO: fix 公式显示
 def md_2_docx(task_id: str):
     work_dir = get_work_dir(task_id)
@@ -106,6 +122,11 @@ def md_2_docx(task_id: str):
         "--mathml",  # MathML 格式公式
         "--standalone",
     ]
+
+    reference_doc = get_docx_reference_doc()
+    if reference_doc:
+        extra_args += ["--reference-doc", reference_doc]
+        logger.info(f"使用 docx 参考模板: {reference_doc}")
 
     pypandoc.convert_file(
         source_file=md_path,
