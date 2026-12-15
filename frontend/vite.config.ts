@@ -20,6 +20,8 @@ export default defineConfig(({ mode }) => {
 			},
 		},
 		server: {
+			// 监听所有网卡，局域网其他设备可直接访问 dev server（跨设备调试）
+			host: true,
 			// 本地开发把相对路径代理到后端，避免前端写死 localhost
 			proxy: {
 				"/api": {
