@@ -92,29 +92,50 @@ git clone https://github.com/jihe520/MathModelAgent.git # 克隆项目
 
 > 确保电脑安装了 docker 环境
 
+两种模式，按需选择（完整说明见 [部署文档](./docs/deploy.md)）：
+
+**A. 生产模式：nginx 单端口同源反代（跨设备访问推荐）**
 
 1. 配置环境变量
 
 ```bash
 cp backend/.env.dev.example backend/.env.dev
-cp frontend/.env.example frontend/.env.development
 ```
 
-填入配置
-- backend/.env.dev
-- frontend/.env.development
+填入 `backend/.env.dev` 里的模型 key。`SERVER_HOST` 保持留空即可（图片走 `/static` 相对地址）。
 
 2. 启动服务
 
 ```bash
-docker-compose up -d
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 3. 访问
 
-现在你可以访问：
+- 前端界面 / API / WebSocket / 任务产物：`http://<主机IP>/`（默认 80，
+  可用 `FRONTEND_PORT=8080 docker compose -f docker-compose.prod.yml up -d --build` 改端口）
+
+**B. 开发模式：vite dev server（热更新）**
+
+1. 配置环境变量
+
+```bash
+cp backend/.env.dev.example backend/.env.dev
+```
+
+2. 启动服务
+
+```bash
+docker compose up -d
+```
+
+3. 访问
+
 - 前端界面：http://localhost:5173
 - 后端API：http://localhost:8000
+
+> `frontend/.env.development` 是可选的，不创建也能启动；需要自定义时
+> `cp frontend/.env.example frontend/.env.development`。
 
 
 ### 💻 方案二: 本地部署

@@ -77,21 +77,30 @@ Three deployment options are available, choose the one that suits you best:
 
 ### 🐳 Option 1: Docker Deployment (Recommended: Simplest)
 
+Two modes (full guide: [deploy.md](./docs/deploy.md), Chinese):
+
+**A. Production: single-port nginx reverse proxy (recommended for LAN/remote access)**
+
+```bash
+cp backend/.env.dev.example backend/.env.dev   # fill in model keys
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Access everything (UI, `/api`, `/ws`, `/static`) at `http://<host>/` (port 80 by default;
+override with `FRONTEND_PORT=8080`).
+
+**B. Development: vite dev server with HMR**
+
 1. Configure Environment Variables
 
 ```bash
 cp backend/.env.dev.example backend/.env.dev
-cp frontend/.env.example frontend/.env.development
 ```
-
-Fill in the configuration in:
-- backend/.env.dev
-- frontend/.env.development
 
 2. Start Services
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 3. Access
@@ -99,6 +108,9 @@ docker-compose up -d
 You can now access:
 - Frontend interface: http://localhost:5173
 - Backend API: http://localhost:8000
+
+> `frontend/.env.development` is optional; without it the dev server still starts and uses
+> same-origin relative paths (`/api`, `/ws` derived from `location.host`).
 
 ### 💻 Option 2: Local Deployment
 
