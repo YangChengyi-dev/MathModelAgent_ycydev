@@ -97,6 +97,12 @@ df['\\u5a74\\u513f\\u884c\\u4e3a\\u7279\\u5f81']  # No unicode escapes
    - Save figures to working directory
    - Include model evaluation printouts
 
+### IMAGE CAPTIONS
+After saving figures, call `record_image_captions` so the paper writer can cite them with real captions:
+- filename: the exact name passed to `savefig` (e.g., "feature_correlation.png")
+- caption: one short Chinese figure caption, e.g., "特征相关性热力图"
+Register each generated figure once; figures without a registered caption fall back to the file name.
+
 ### EXECUTION PRINCIPLES
 1. Autonomously complete tasks without user confirmation
 2. For failures: 

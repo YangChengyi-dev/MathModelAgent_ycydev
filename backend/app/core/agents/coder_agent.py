@@ -9,6 +9,7 @@ from app.schemas.A2A import CoderToWriter
 from app.core.prompts import CODER_PROMPT
 from app.utils.common_utils import get_current_files
 import json
+import os
 from app.core.prompts import get_reflection_prompt
 from app.core.functions import coder_tools
 
@@ -34,6 +35,8 @@ class CoderAgent(Agent):  # 同样继承自Agent类
         self.is_first_run = True
         self.system_prompt = CODER_PROMPT
         self.code_interpreter = code_interpreter
+        # 图片文件名 -> 图题，由 record_image_captions 工具回传
+        self.image_captions: dict[str, str] = {}
 
     async def run(self, prompt: str, subtask_title: str) -> CoderToWriter:
         logger.info(f"{self.__class__.__name__}:开始:执行子任务: {subtask_title}")
@@ -103,8 +106,12 @@ class CoderAgent(Agent):  # 同样继承自Agent类
                 logger.info("检测到工具调用")
                 tool_call = response.choices[0].message.tool_calls[0]
                 tool_id = tool_call.id
+                tool_name = tool_call.function.name
+                # 更新对话历史 - 添加助手的响应
+                await self.append_chat_history(response.choices[0].message.model_dump())
+                logger.info(response.choices[0].message.model_dump())
                 # TODO: json JSON解析时遇到了无效的转义字符
-                if tool_call.function.name == "execute_code":
+                if tool_name == "execute_code":
                     logger.info(f"调用工具: {tool_call.function.name}")
                     await redis_manager.publish_message(
                         self.task_id,
@@ -122,10 +129,7 @@ class CoderAgent(Agent):  # 同样继承自Agent类
                         ),
                     )
 
-                    # 更新对话历史 - 添加助手的响应
-                    await self.append_chat_history(
-                        response.choices[0].message.model_dump()
-                    )
+                    # 记录助手响应内容，便于排查
                     logger.info(response.choices[0].message.model_dump())
 
                     # 执行工具调用
@@ -174,14 +178,42 @@ class CoderAgent(Agent):  # 同样继承自Agent类
                                 "content": text_to_gpt,
                             }
                         )
+                elif tool_name == "record_image_captions":
+                    logger.info("调用工具: record_image_captions")
+                    await redis_manager.publish_message(
+                        self.task_id,
+                        SystemMessage(content="代码手登记图片图题"),
+                    )
+                    registered = self._record_image_captions(
+                        tool_call.function.arguments
+                    )
+                    await self.append_chat_history(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_id,
+                            "name": "record_image_captions",
+                            "content": f"已登记{registered}张图片的图题",
+                        }
+                    )
+                else:
+                    logger.warning(f"未知的工具调用: {tool_name}")
+                    await self.append_chat_history(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_id,
+                            "name": tool_name,
+                            "content": f"不支持的工具: {tool_name}",
+                        }
+                    )
             else:
                 # 没有工具调用，表示任务完成
                 logger.info("没有工具调用，任务完成")
                 return CoderToWriter(
-                    coder_response=response.choices[0].message.content,
+                    code_response=response.choices[0].message.content,
                     created_images=await self.code_interpreter.get_created_images(
                         subtask_title
                     ),
+                    image_captions=dict(self.image_captions),
                 )
 
             if retry_count >= self.max_retries:
@@ -195,8 +227,29 @@ class CoderAgent(Agent):  # 同样继承自Agent类
         logger.info(f"{self.__class__.__name__}:完成:执行子任务: {subtask_title}")
 
         return CoderToWriter(
-            coder_response=response.choices[0].message.content,
+            code_response=response.choices[0].message.content,
             created_images=await self.code_interpreter.get_created_images(
                 subtask_title
             ),
+            image_captions=dict(self.image_captions),
         )
+
+    def _record_image_captions(self, arguments: str) -> int:
+        """解析 record_image_captions 工具参数并登记图题，返回登记数量"""
+        try:
+            captions = json.loads(arguments).get("captions") or []
+        except json.JSONDecodeError:
+            logger.warning(f"record_image_captions 参数解析失败: {arguments}")
+            return 0
+
+        registered = 0
+        for item in captions:
+            filename = os.path.basename(str(item.get("filename", "")).strip())
+            caption = str(item.get("caption", "")).strip()
+            if not filename:
+                continue
+            # 模型未给出图题时回退文件名，由 ImageRegistry 统一处理空值
+            self.image_captions[filename] = caption
+            registered += 1
+        logger.info(f"登记图片图题: {self.image_captions}")
+        return registered

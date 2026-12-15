@@ -30,21 +30,31 @@ class ImageRegistry:
         name = os.path.splitext(os.path.basename(filename))[0]
         return re.sub(r"[_\-]+", " ", name).strip()
 
-    def register(self, section: str, filenames: list[str] | None) -> list[dict]:
-        """登记某个 section 产出的图片，并落盘 images.json"""
+    def register(
+        self,
+        section: str,
+        filenames: list[str] | None,
+        captions: dict[str, str] | None = None,
+    ) -> list[dict]:
+        """登记某个 section 产出的图片，并落盘 images.json
+
+        captions 为代码手回传的「文件名 -> 图题」；缺失或为空时回退按文件名派生。
+        """
         if not filenames:
             return []
 
+        captions = captions or {}
         added: list[dict] = []
         known = {(item["section"], item["filename"]) for item in self.images}
         for filename in filenames:
             filename = os.path.basename(filename)
             if (section, filename) in known:
                 continue
+            caption = (captions.get(filename) or "").strip()
             entry = {
                 "section": section,
                 "filename": filename,
-                "caption": self._caption_from_filename(filename),
+                "caption": caption or self._caption_from_filename(filename),
                 "source": section,
                 "exists": os.path.exists(os.path.join(self.work_dir, filename)),
             }

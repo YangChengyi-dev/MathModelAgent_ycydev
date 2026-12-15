@@ -15,6 +15,8 @@ class CoderToWriter(BaseModel):
     code_response: str | None = None
     code_output: str | None = None
     created_images: list[str] | None = None
+    # 图片文件名 -> 图题，由代码手通过 record_image_captions 工具回传
+    image_captions: dict[str, str] | None = None
 
 
 class WriterResponse(BaseModel):

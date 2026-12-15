@@ -139,8 +139,10 @@ class MathModelWorkFlow(WorkFlow):
                 key, coder_response.code_response, code_interpreter, config_template
             )
 
-            # 登记本 section 产出的图片，Writer 只能从注册表选图
-            image_registry.register(key, coder_response.created_images)
+            # 登记本 section 产出的图片与代码手回传的图题，Writer 只能从注册表选图
+            image_registry.register(
+                key, coder_response.created_images, coder_response.image_captions
+            )
 
             await redis_manager.publish_message(
                 self.task_id,

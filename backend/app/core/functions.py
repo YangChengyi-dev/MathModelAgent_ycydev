@@ -19,6 +19,42 @@ coder_tools = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_image_captions",
+            "description": "Register captions for figures you already saved to the working directory. "
+            "The paper writer can only cite figures registered here and uses the caption as the figure title. "
+            "Call it after the figures are created.",
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "captions": {
+                        "type": "array",
+                        "description": "Captions of generated figures",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "filename": {
+                                    "type": "string",
+                                    "description": "Exact saved file name, e.g. feature_correlation.png",
+                                },
+                                "caption": {
+                                    "type": "string",
+                                    "description": "Short Chinese figure caption, e.g. 特征相关性热力图",
+                                },
+                            },
+                            "required": ["filename", "caption"],
+                            "additionalProperties": False,
+                        },
+                    }
+                },
+                "required": ["captions"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 # have installed: numpy scipy pandas matplotlib seaborn scikit-learn xgboost
