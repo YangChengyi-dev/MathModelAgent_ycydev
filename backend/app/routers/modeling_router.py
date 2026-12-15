@@ -11,6 +11,7 @@ from app.utils.common_utils import (
     get_current_files,
 )
 from app.utils.export_utils import export_documents, export_plan
+from app.utils.observability import STAGE_EXPORT, stage_scope
 import os
 import json
 import asyncio
@@ -231,7 +232,8 @@ async def run_modeling_task_async(
     )
     # 按配置导出 md/docx/tex/pdf：单步失败只记 warning，不影响已生成的产物
     try:
-        export_result = export_documents(task_id)
+        async with stage_scope(task_id, STAGE_EXPORT, agent="Export"):
+            export_result = export_documents(task_id)
         logger.info(f"导出结果: {export_result.get('artifacts')}")
     except Exception as e:  # 导出异常不应影响任务完成状态
         logger.warning(f"成稿导出失败: {e}")

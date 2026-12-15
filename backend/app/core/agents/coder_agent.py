@@ -10,8 +10,16 @@ from app.core.prompts import CODER_PROMPT
 from app.utils.common_utils import get_current_files
 import json
 import os
+import time
 from app.core.prompts import get_reflection_prompt
 from app.core.functions import coder_tools
+from app.utils.observability import (
+    STAGE_CODE_EXEC,
+    current_stage,
+    elapsed_ms,
+    record_retry,
+    record_stage_result,
+)
 
 # TODO: 时间等待过久，stop 进程
 # TODO: 支持 cuda
@@ -134,11 +142,22 @@ class CoderAgent(Agent):  # 同样继承自Agent类
 
                     # 执行工具调用
                     logger.info("执行工具调用")
+                    code_started = time.perf_counter()
                     (
                         text_to_gpt,
                         error_occurred,
                         error_message,
                     ) = await self.code_interpreter.execute_code(code)
+
+                    # 单次代码执行的耗时/状态进入任务轨迹（失败不抛出，只记 fail 事件）
+                    record_stage_result(
+                        self.task_id,
+                        STAGE_CODE_EXEC,
+                        agent=self.__class__.__name__,
+                        subtask=subtask_title,
+                        duration_ms=elapsed_ms(code_started),
+                        error=error_message if error_occurred else None,
+                    )
 
                     # 添加工具执行结果
                     if error_occurred:
@@ -155,6 +174,15 @@ class CoderAgent(Agent):  # 同样继承自Agent类
                         logger.warning(f"代码执行错误: {error_message}")
                         retry_count += 1
                         logger.info(f"当前尝试次:{retry_count} / {self.max_retries}")
+                        record_retry(
+                            self.task_id,
+                            current_stage() or "coder",
+                            agent=self.__class__.__name__,
+                            subtask=subtask_title,
+                            attempt=retry_count,
+                            max_attempts=self.max_retries,
+                            error=error_message,
+                        )
                         last_error_message = error_message
                         reflection_prompt = get_reflection_prompt(error_message, code)
 

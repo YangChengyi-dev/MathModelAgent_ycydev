@@ -13,6 +13,16 @@ from app.core.flows import Flows
 from app.core.llm.llm_factory import LLMFactory
 from app.core.image_registry import ImageRegistry
 from app.core.paper_validator import check_paper
+from app.utils.observability import (
+    STAGE_CODER,
+    STAGE_COORDINATOR,
+    STAGE_MODELER,
+    STAGE_SAVE,
+    STAGE_WRITER,
+    log_event,
+    save_usage,
+    stage_scope,
+)
 
 
 class WorkFlow:
@@ -46,9 +56,15 @@ class MathModelWorkFlow(WorkFlow):
         )
 
         try:
-            coordinator_response = await coordinator_agent.run(problem.ques_all)
-            self.questions = coordinator_response.questions
-            self.ques_count = coordinator_response.ques_count
+            async with stage_scope(
+                self.task_id,
+                STAGE_COORDINATOR,
+                agent="CoordinatorAgent",
+                work_dir=self.work_dir,
+            ):
+                coordinator_response = await coordinator_agent.run(problem.ques_all)
+                self.questions = coordinator_response.questions
+                self.ques_count = coordinator_response.ques_count
         except Exception as e:
             #  非数学建模问题
             logger.error(f"CoordinatorAgent 执行失败: {e}")
@@ -66,7 +82,13 @@ class MathModelWorkFlow(WorkFlow):
 
         modeler_agent = ModelerAgent(self.task_id, modeler_llm)
 
-        modeler_response = await modeler_agent.run(coordinator_response)
+        async with stage_scope(
+            self.task_id,
+            STAGE_MODELER,
+            agent="ModelerAgent",
+            work_dir=self.work_dir,
+        ):
+            modeler_response = await modeler_agent.run(coordinator_response)
 
         user_output = UserOutput(work_dir=self.work_dir, ques_count=self.ques_count)
 
@@ -127,9 +149,17 @@ class MathModelWorkFlow(WorkFlow):
                 SystemMessage(content=f"代码手开始求解{key}"),
             )
 
-            coder_response = await coder_agent.run(
-                prompt=value["coder_prompt"], subtask_title=key
-            )
+            coder_response = None
+            async with stage_scope(
+                self.task_id,
+                STAGE_CODER,
+                agent="CoderAgent",
+                subtask=key,
+                work_dir=self.work_dir,
+            ):
+                coder_response = await coder_agent.run(
+                    prompt=value["coder_prompt"], subtask_title=key
+                )
 
             await redis_manager.publish_message(
                 self.task_id,
@@ -150,11 +180,19 @@ class MathModelWorkFlow(WorkFlow):
                 SystemMessage(content=f"论文手开始写{key}部分"),
             )
 
-            writer_response = await writer_agent.run(
-                writer_prompt,
-                image_registry=image_registry,
-                sub_title=key,
-            )
+            writer_response = None
+            async with stage_scope(
+                self.task_id,
+                STAGE_WRITER,
+                agent="WriterAgent",
+                subtask=key,
+                work_dir=self.work_dir,
+            ):
+                writer_response = await writer_agent.run(
+                    writer_prompt,
+                    image_registry=image_registry,
+                    sub_title=key,
+                )
 
             await redis_manager.publish_message(
                 self.task_id,
@@ -179,20 +217,44 @@ class MathModelWorkFlow(WorkFlow):
                 SystemMessage(content=f"论文手开始写{key}部分"),
             )
 
-            writer_response = await writer_agent.run(prompt=value, sub_title=key)
+            writer_response = None
+            async with stage_scope(
+                self.task_id,
+                STAGE_WRITER,
+                agent="WriterAgent",
+                subtask=key,
+                work_dir=self.work_dir,
+            ):
+                writer_response = await writer_agent.run(prompt=value, sub_title=key)
 
             user_output.set_res(key, writer_response)
 
         logger.info(user_output.get_res())
 
-        user_output.save_result()
+        async with stage_scope(
+            self.task_id,
+            STAGE_SAVE,
+            agent="Workflow",
+            work_dir=self.work_dir,
+        ):
+            user_output.save_result()
 
-        # 成稿校验：图片引用、章节齐全、公式/表格为空，只记录问题不中断任务
-        check_paper(
-            self.work_dir,
-            user_output.seq,
-            {
-                key: value["response_content"]
-                for key, value in user_output.res.items()
-            },
+            # 成稿校验：图片引用、章节齐全、公式/表格为空，只记录问题不中断任务
+            check_paper(
+                self.work_dir,
+                user_output.seq,
+                {
+                    key: value["response_content"]
+                    for key, value in user_output.res.items()
+                },
+            )
+
+        # 用量统计落盘：usage.json，同时写一条汇总日志（未配置单价时只有 token）
+        usage = save_usage(self.task_id, self.work_dir)
+        log_event(
+            "[usage] 任务用量汇总",
+            "INFO",
+            task_id=self.task_id,
+            tokens=usage["total"]["total_tokens"],
+            cost=usage["total"]["cost"],
         )

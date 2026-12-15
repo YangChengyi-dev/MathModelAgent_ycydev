@@ -14,6 +14,7 @@ from litellm import acompletion
 import litellm
 from app.schemas.enums import AgentType
 from app.utils.track import agent_metrics
+from app.utils.observability import current_stage, record_llm_usage, record_retry
 from icecream import ic
 
 litellm.callbacks = [agent_metrics]
@@ -80,9 +81,26 @@ class LLM:
                     raise ValueError("无效的API响应")
                 self.chat_count += 1
                 await self.send_message(response, agent_name, sub_title)
+                # 用量统计：agent 已知，stage 取当前阶段上下文（拆题/建模/代码执行/写作）
+                record_llm_usage(
+                    self.task_id,
+                    agent=agent_name,
+                    model=self.model,
+                    response=response,
+                    subtask=sub_title,
+                )
                 return response
             except (json.JSONDecodeError, litellm.InternalServerError) as e:
                 logger.error(f"第{attempt + 1}次重试: {str(e)}")
+                record_retry(
+                    self.task_id,
+                    current_stage() or "llm",
+                    agent=agent_name,
+                    subtask=sub_title,
+                    attempt=attempt + 1,
+                    max_attempts=max_retries,
+                    error=e,
+                )
                 if attempt < max_retries - 1:  # 如果不是最后一次尝试
                     time.sleep(retry_delay * (attempt + 1))  # 指数退避
                     continue
@@ -249,5 +267,13 @@ async def simple_chat(model: LLM, history: list) -> str:
         kwargs["base_url"] = model.base_url
 
     response = await acompletion(**kwargs)
+
+    # 记忆压缩等辅助调用同样计入用量（agent 记为 SystemAgent）
+    record_llm_usage(
+        model.task_id,
+        agent=AgentType.SYSTEM,
+        model=model.model,
+        response=response,
+    )
 
     return response.choices[0].message.content
