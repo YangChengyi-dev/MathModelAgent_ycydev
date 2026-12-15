@@ -13,13 +13,34 @@ async def root():
 
 @router.get("/config")
 async def config():
+    # 只返回实际生效的非敏感配置，不返回任何 API Key
     return {
         "environment": settings.ENV,
-        "deepseek_model": settings.DEEPSEEK_MODEL,
-        "deepseek_base_url": settings.DEEPSEEK_BASE_URL,
+        "models": {
+            "coordinator": {
+                "model": settings.COORDINATOR_MODEL,
+                "base_url": settings.COORDINATOR_BASE_URL,
+            },
+            "modeler": {
+                "model": settings.MODELER_MODEL,
+                "base_url": settings.MODELER_BASE_URL,
+            },
+            "coder": {
+                "model": settings.CODER_MODEL,
+                "base_url": settings.CODER_BASE_URL,
+            },
+            "writer": {
+                "model": settings.WRITER_MODEL,
+                "base_url": settings.WRITER_BASE_URL,
+            },
+            "default": {
+                "model": settings.DEFAULT_MODEL,
+                "base_url": settings.DEFAULT_BASE_URL,
+            },
+        },
         "max_chat_turns": settings.MAX_CHAT_TURNS,
         "max_retries": settings.MAX_RETRIES,
-        "CORS_ALLOW_ORIGINS": settings.CORS_ALLOW_ORIGINS,
+        "cors_allow_origins": settings.CORS_ALLOW_ORIGINS,
     }
 
 

@@ -60,13 +60,6 @@ class Settings(BaseSettings):
         extra="allow",
     )
 
-    def get_deepseek_config(self) -> dict:
-        return {
-            "api_key": self.DEEPSEEK_API_KEY,
-            "model": self.DEEPSEEK_MODEL,
-            "base_url": self.DEEPSEEK_BASE_URL,
-        }
-
     @classmethod
     def from_env(cls, env: str = None):
         env = env or os.getenv("ENV", "dev")
