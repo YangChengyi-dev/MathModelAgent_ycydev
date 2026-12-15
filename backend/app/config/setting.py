@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     VISION_MAX_IMAGES: int = 8
     VISION_MAX_RETRIES: int = 2
     VISION_TIMEOUT: int = 120
+    # 成本估算单价：每 1K prompt / completion token 的价格（币种自定，仅做量级参考）。
+    # 两项都留 0 时不估算成本，任务轨迹里只统计 token
+    PRICE_PROMPT_PER_1K: float = 0.0
+    PRICE_COMPLETION_PER_1K: float = 0.0
+    # GET /healthz 探测 Redis 的超时（秒），避免 Redis 不可达时接口长时间挂起
+    HEALTHZ_REDIS_TIMEOUT: float = 2.0
     OPENALEX_EMAIL: Optional[str] = None
 
     model_config = SettingsConfigDict(
