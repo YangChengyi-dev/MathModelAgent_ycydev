@@ -240,6 +240,7 @@ async def annotate_attachments(attachments: list[dict], work_dir: str) -> list[s
 
     max_images = max(0, int(settings.VISION_MAX_IMAGES))
     used = 0
+    skipped_by_limit = False
     warnings: list[str] = []
     by_hash: dict[str, dict] = {}
 
@@ -272,6 +273,7 @@ async def annotate_attachments(attachments: list[dict], work_dir: str) -> list[s
         if used >= max_images:
             item["vision_status"] = VISION_STATUS_SKIPPED
             item["vision_error"] = f"超过单任务图片上限 {max_images}"
+            skipped_by_limit = True
             continue
 
         used += 1
@@ -284,7 +286,7 @@ async def annotate_attachments(attachments: list[dict], work_dir: str) -> list[s
                 "已回退为人工图片说明"
             )
 
-    if used >= max_images:
+    if skipped_by_limit:
         warnings.append(
             f"单任务图片数超过 VISION_MAX_IMAGES={max_images}，超出部分未调用视觉模型，"
             "请补充图片说明"

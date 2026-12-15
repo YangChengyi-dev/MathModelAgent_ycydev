@@ -255,6 +255,17 @@ class TestAnnotateAttachments(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["vision_status"], vision.VISION_STATUS_SKIPPED)
         self.assertTrue(any("VISION_MAX_IMAGES" in w for w in warnings))
 
+    async def test_exactly_at_limit_has_no_limit_warning(self):
+        entry = self._entry("a.png", _png_bytes())
+        with ExitStack() as stack:
+            _configure(stack)
+            stack.enter_context(mock.patch.object(settings, "VISION_MAX_IMAGES", 1))
+            stack.enter_context(mock.patch.object(vision, "acompletion", new=_ok_call()))
+            warnings = await vision.annotate_attachments([entry], self.work_dir)
+
+        self.assertEqual(entry["vision_status"], vision.VISION_STATUS_SUCCESS)
+        self.assertEqual([w for w in warnings if "VISION_MAX_IMAGES" in w], [])
+
     async def test_user_description_skips_vision(self):
         entry = self._entry("a.png", _png_bytes(), description="用户已描述")
         with ExitStack() as stack:
