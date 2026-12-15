@@ -111,8 +111,8 @@ def get_docx_reference_doc() -> str | None:
 
 
 # TODO: fix 公式显示
-def md_2_docx(task_id: str):
-    work_dir = get_work_dir(task_id)
+def md_2_docx(task_id: str, work_dir: str | None = None):
+    work_dir = work_dir or get_work_dir(task_id)
     md_path = os.path.join(work_dir, "res.md")
     docx_path = os.path.join(work_dir, "res.docx")
 

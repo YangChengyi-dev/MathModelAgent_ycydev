@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     # Word 官方模板（.docx）路径，供 pypandoc --reference-doc 使用；
     # 留空或文件缺失时回退 pypandoc 默认样式。模板文件不入库，由使用者自行放置
     DOCX_REFERENCE_DOC: str = ""
+    # 成稿导出格式：逗号分隔，可选 md / docx / tex / pdf；默认保持改造前的 md + docx，
+    # tex/pdf 为增量产物，失败只记 warning。pdf 自动依赖 tex，需要环境里有 xelatex
+    EXPORT_FORMATS: str = "md,docx"
+    # LaTeX 官方模板路径（pandoc --template）；留空用 pandoc 默认 ctexart 样式。
+    # 模板文件不入库，由使用者自行放置；缺失时回退默认模板并告警
+    LATEX_TEMPLATE: str = ""
+    LATEX_ENGINE: str = "xelatex"
+    LATEX_TIMEOUT: int = 120
     # 视觉模型（Qwen-VL / DashScope OpenAI 兼容模式）：
     # 只有 MODEL 与 API_KEY 同时非空才视为「已配置」，否则保持人工图片说明回退路径
     VISION_MODEL: str = "qwen-vl-plus"
