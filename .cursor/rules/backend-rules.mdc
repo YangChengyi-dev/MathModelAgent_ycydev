@@ -33,7 +33,7 @@ alwaysApply: false
 - 入口 `main.py` 初始化 FastAPI 应用，加载 CORS、静态文件、API 路由。
 - HTTP 路由（无统一前缀，前端通过 `/api` 反代转发）：
   - `common_router.py`：`GET /`、`GET /config`、`GET /writer_seque`、`GET /track`（占位）
-  - `modeling_router.py`：`POST /modeling`（表单 + 可选附件）、`POST /example`
+  - `modeling_router.py`：`POST /modeling`（表单 + 可选附件 + `image_descriptions`）、`POST /attachments/parse`（提交前附件解析）、`POST /example`
   - `files_router.py`：`GET /files`、`GET /open_folder`
 - WebSocket 路由在 `ws_router.py`，路径 `/task/{task_id}`；前端连接 `/ws/task/{task_id}`，由 nginx / vite dev proxy 去掉 `/ws` 前缀。
 - 建模任务通过 `modeling_router.py` 创建，`BackgroundTasks` 触发 `run_modeling_task_async` → `MathModelWorkFlow` → 收尾 `md_2_docx`。

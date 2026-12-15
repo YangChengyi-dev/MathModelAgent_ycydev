@@ -44,6 +44,7 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | Agent | [backend/app/core/agents/](../backend/app/core/agents) | Coordinator / Modeler / Coder / Writer 各自工具循环 | 进程级调度 |
 | LLM 工厂 | [backend/app/core/llm/](../backend/app/core/llm) | 按角色绑定 api_key / model / base_url（litellm） | 业务语义 |
 | 执行器 | [backend/app/tools/](../backend/app/tools) | 本地 Jupyter kernel 与 E2B 沙盒、notebook 序列化、文献检索 | 写作内容 |
+| 附件解析 | [backend/app/tools/attachment_parser.py](../backend/app/tools/attachment_parser.py) | pdf/docx/md/txt 抽取正文、图片落盘登记与启发式分类、题目上下文拼装 | 视觉模型读图 |
 | 章节顺序 | [backend/app/config/sections.py](../backend/app/config/sections.py) | 从 `md_template.toml` 的 `section_order` 派生章节顺序 | 章节模板文案 |
 | 成稿校验 | [backend/app/core/paper_validator.py](../backend/app/core/paper_validator.py) | res.md 的图片/章节/公式/表格检查（非阻断） | 修复内容 |
 | 数据模型 | [backend/app/schemas/](../backend/app/schemas) | HTTP、WS、A2A 的数据结构 | 业务校验之外的处理 |
@@ -60,7 +61,8 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | GET | `/config` | - | 环境、四组模型角色 + default 的 `model`/`base_url`、`max_chat_turns`、`max_retries`、`cors_allow_origins` | 不返回任何密钥 |
 | GET | `/writer_seque` | - | `string[]`（章节键数组，如 `["firstPage", ..., "judge"]`） | 前端用于给写作内容排序 |
 | GET | `/track` | `task_id` | `null` | 未实现（占位） |
-| POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选） | `{"task_id", "status": "processing"}` | 主入口；无附件也允许提交 |
+| POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选）、`image_descriptions`（可选，JSON：文件名→说明） | `{"task_id", "status": "processing", "attachments", "warnings", "vision_configured"}` | 主入口；无附件也允许提交；附件解析结果进入题目上下文 |
+| POST | `/attachments/parse` | form: `files[]`（可多选） | `{"attachments": [...], "warnings": [...], "vision_configured": bool}` | 提交前解析题目附件（临时目录，不建任务）；返回解析状态与图片分类 |
 | POST | `/example` | JSON: `example_id`、`source` | `{"task_id", "status": "processing"}` | 跑 `app/example/example/<source>` 样例 |
 | GET | `/files` | `task_id` | `{"files": string[]}` | 列出工作目录文件 |
 | GET | `/open_folder` | `task_id` | `{"message", "work_dir"}` | 仅本机桌面环境可用 |
@@ -125,7 +127,15 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | `res.docx` | `md_2_docx` 导出，可配置 `DOCX_REFERENCE_DOC` 指定官方模板 |
 | `images.json` | 图片注册表：`section` / `filename` / `caption` / `source` / `exists` |
 | `validation.json` | 成稿校验结果：`passed` + `issues` |
+| `attachments.json` | 题目附件元数据：`filename` / `kind`(text/image/data) / `status`(parsed/saved/failed) / `size` / `text_chars` / `category`(diagram/photo/unknown) / `is_question_image` / `description` / `error` |
 | `notebook.ipynb` | 代码执行记录 |
+
+题目附件链路（图像阶段 B，未接视觉模型）：
+
+1. 上传后 `tools/attachment_parser.py` 解析：pdf/docx/md/txt 抽取正文（单文件 2 万字、合计 3 万字截断），png/jpg 落盘并按启发式分类为 `diagram`（图表/公式，可走 tikz 重建）、`photo`（自然图像，需视觉模型）、`unknown`。
+2. 正文与「图片文字说明」拼成【附件解析文本】/【题目图片】追加到 `ques_all` 之后，从而进入拆题、建模与写作链路；纯文本题目不追加、路径不变。
+3. 图片缺说明且 `VISION_MODEL` 为空时，`/attachments/parse` 与 `/modeling` 的 `warnings` 字段给出明确提示；`attachments.json` 留痕，任务不中断。
+4. 视觉模型本轮不接入，`VISION_MODEL` 仅作为后续 C 轮的配置占位。
 
 章节顺序的唯一来源是 [config/md_template.toml](../backend/app/config/md_template.toml) 顶部的 `section_order`（`"ques{n}"` 按题目数展开），`core/flows.py` 与 `models/user_output.py` 均通过 [config/sections.py](../backend/app/config/sections.py) 派生，不再各自硬编码。
 
