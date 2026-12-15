@@ -12,6 +12,7 @@ from app.tools.notebook_serializer import NotebookSerializer
 from app.core.flows import Flows
 from app.core.llm.llm_factory import LLMFactory
 from app.core.image_registry import ImageRegistry
+from app.core.paper_validator import check_paper
 
 
 class WorkFlow:
@@ -185,3 +186,13 @@ class MathModelWorkFlow(WorkFlow):
         logger.info(user_output.get_res())
 
         user_output.save_result()
+
+        # 成稿校验：图片引用、章节齐全、公式/表格为空，只记录问题不中断任务
+        check_paper(
+            self.work_dir,
+            user_output.seq,
+            {
+                key: value["response_content"]
+                for key, value in user_output.res.items()
+            },
+        )
