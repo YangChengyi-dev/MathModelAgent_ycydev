@@ -22,6 +22,7 @@ class BaseCodeInterpreter(abc.ABC):
         self.notebook_serializer = notebook_serializer
         self.section_output: dict[str, dict[str, list[str]]] = {}
         self.last_created_images = set()
+        self.current_section: str = ""
 
     @abc.abstractmethod
     async def initialize(self):
@@ -61,19 +62,28 @@ class BaseCodeInterpreter(abc.ABC):
         )
 
     def add_section(self, section_name: str) -> None:
-        """确保添加的section结构正确"""
-
+        """添加 section 结构，并将其设为当前写入目标"""
         if section_name not in self.section_output:
             self.section_output[section_name] = {"content": [], "images": []}
+        self.current_section = section_name
 
     def add_content(self, section: str, text: str) -> None:
         """向指定section添加文本内容"""
         self.add_section(section)
         self.section_output[section]["content"].append(text)
 
+    def record_execution_output(self, text: str) -> None:
+        """把一次代码执行的输出回写到当前 section（本地 / E2B 共用这一套实现）"""
+        if not self.current_section:
+            logger.debug("当前没有 section，跳过代码输出记录")
+            return
+        if not text or not text.strip():
+            return
+        self.add_content(self.current_section, text)
+
     def get_code_output(self, section: str) -> str:
         """获取指定section的代码输出"""
-        return "\n".join(self.section_output[section]["content"])
+        return "\n".join(self.section_output.get(section, {}).get("content", []))
 
     def delete_color_control_char(self, string):
         ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -\/]*[@-~]")

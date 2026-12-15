@@ -263,6 +263,8 @@ class E2BCodeInterpreter(BaseCodeInterpreter):
         logger.info(f"text_to_gpt: {text_to_gpt}")
 
         combined_text = "\n".join(text_to_gpt)
+        # 按 section 回写真实执行输出，供写作阶段使用
+        self.record_execution_output(combined_text)
 
         # 在代码执行完成后，立即同步文件
         try:
@@ -289,16 +291,19 @@ class E2BCodeInterpreter(BaseCodeInterpreter):
 
         try:
             files = await self.sbx.files.list("./")
-            for file in files:
-                if file.path.endswith(".png") or file.path.endswith(".jpg"):
-                    self.add_section(section)
-                    self.section_output[section]["images"].append(file.name)
+            current_images = {
+                file.name
+                for file in files
+                if file.path.endswith((".png", ".jpg", ".jpeg"))
+            }
+            new_images = current_images - self.last_created_images
+            self.last_created_images = current_images
 
-            self.created_images = list(
-                set(self.section_output[section]["images"]) - set(self.created_images)
-            )
-            logger.info(f"{section}-获取创建的图片列表: {self.created_images}")
-            return self.created_images
+            self.add_section(section)
+            self.section_output[section]["images"].extend(sorted(new_images))
+
+            logger.info(f"{section}-获取创建的图片列表: {sorted(new_images)}")
+            return sorted(new_images)
         except Exception as e:
             logger.error(f"获取创建的图片列表失败: {str(e)}")
             return []

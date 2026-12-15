@@ -121,6 +121,8 @@ class LocalCodeInterpreter(BaseCodeInterpreter):
 
         logger.info(f"text_to_gpt: {text_to_gpt}")
         combined_text = "\n".join(text_to_gpt)
+        # 按 section 回写真实执行输出，供写作阶段使用
+        self.record_execution_output(combined_text)
 
         await self._push_to_websocket(content_to_display)
 

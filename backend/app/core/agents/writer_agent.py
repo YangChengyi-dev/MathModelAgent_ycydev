@@ -10,6 +10,7 @@ import json
 from app.core.functions import writer_tools
 from icecream import ic
 from app.schemas.A2A import WriterResponse
+from app.core.image_registry import ImageRegistry
 
 
 # 长文本
@@ -33,19 +34,18 @@ class WriterAgent(Agent):  # 同样继承自Agent类
         self.scholar = scholar
         self.is_first_run = True
         self.system_prompt = get_writer_prompt(format_output)
-        self.available_images: list[str] = []
 
     async def run(
         self,
         prompt: str,
-        available_images: list[str] = None,
+        image_registry: ImageRegistry = None,
         sub_title: str = None,
     ) -> WriterResponse:
         """
         执行写作任务
         Args:
             prompt: 写作提示
-            available_images: 可用的图片相对路径列表（如 20250420-173744-9f87792c/编号_分布.png）
+            image_registry: 图片注册表，Writer 只能从中选图，生成后做存在性校验
             sub_title: 子任务标题
         """
         logger.info(f"subtitle是:{sub_title}")
@@ -56,11 +56,8 @@ class WriterAgent(Agent):  # 同样继承自Agent类
                 {"role": "system", "content": self.system_prompt}
             )
 
-        if available_images:
-            self.available_images = available_images
-            # 拼接成完整URL
-            image_list = ",".join(available_images)
-            image_prompt = f"\n可用的图片链接列表：\n{image_list}\n请在写作时适当引用这些图片链接。"
+        if image_registry is not None:
+            image_prompt = image_registry.to_prompt()
             logger.info(f"image_prompt是:{image_prompt}")
             prompt = prompt + image_prompt
 
@@ -136,6 +133,21 @@ class WriterAgent(Agent):  # 同样继承自Agent类
                 response_content = next_response.choices[0].message.content
         else:
             response_content = response.choices[0].message.content
+
+        if image_registry is not None and isinstance(response_content, str):
+            # 存在性校验：缺失图片写入 TODO 注释并告警，不让任务失败
+            response_content, missing_images = image_registry.validate(response_content)
+            if missing_images:
+                missing_str = ", ".join(sorted(set(missing_images)))
+                logger.warning(f"{sub_title} 写作引用了不存在的图片: {missing_str}")
+                await redis_manager.publish_message(
+                    self.task_id,
+                    SystemMessage(
+                        content=f"{sub_title} 引用的图片不存在，已标记TODO: {missing_str}",
+                        type="warning",
+                    ),
+                )
+
         self.chat_history.append({"role": "assistant", "content": response_content})
         logger.info(f"{self.__class__.__name__}:完成:执行对话")
         return WriterResponse(response_content=response_content, footnotes=footnotes)

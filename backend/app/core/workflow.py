@@ -11,6 +11,7 @@ from app.services.redis_manager import redis_manager
 from app.tools.notebook_serializer import NotebookSerializer
 from app.core.flows import Flows
 from app.core.llm.llm_factory import LLMFactory
+from app.core.image_registry import ImageRegistry
 
 
 class WorkFlow:
@@ -113,6 +114,7 @@ class MathModelWorkFlow(WorkFlow):
         )
 
         flows = Flows(self.questions)
+        image_registry = ImageRegistry(self.work_dir)
 
         ################################################ solution steps
         solution_flows = flows.get_solution_flows(self.questions, modeler_response)
@@ -137,15 +139,17 @@ class MathModelWorkFlow(WorkFlow):
                 key, coder_response.code_response, code_interpreter, config_template
             )
 
+            # 登记本 section 产出的图片，Writer 只能从注册表选图
+            image_registry.register(key, coder_response.created_images)
+
             await redis_manager.publish_message(
                 self.task_id,
                 SystemMessage(content=f"论文手开始写{key}部分"),
             )
 
-            ## TODO: 图片引用错误
             writer_response = await writer_agent.run(
                 writer_prompt,
-                available_images=coder_response.created_images,
+                image_registry=image_registry,
                 sub_title=key,
             )
 
