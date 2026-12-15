@@ -129,6 +129,9 @@ vite dev proxy 默认把 `/api`、`/static`、`/ws` 转发到 `http://localhost:
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://localhost:3000` | 逗号分隔；同源部署不生效也无妨 |
 | `SERVER_HOST` | 留空 | 留空输出 `/static` 相对地址；跨域直连时填 `http://<主机>:8000` |
 | `DOCX_REFERENCE_DOC` | 空 | Word 官方模板路径（pypandoc `--reference-doc`），空或缺失用默认样式 |
+| `EXPORT_FORMATS` | `md,docx` | 成稿导出格式，逗号分隔：`md` / `docx` / `tex` / `pdf`；`pdf` 自动带 `tex` |
+| `LATEX_TEMPLATE` | 空 | 官方 LaTeX 模板路径（pandoc `--template`），空或缺失用默认 ctexart |
+| `LATEX_ENGINE` / `LATEX_TIMEOUT` | `xelatex` / `120` | PDF 编译引擎与超时（秒），引擎缺失自动跳过 PDF |
 | `VISION_MODEL` / `VISION_API_KEY` / `VISION_BASE_URL` | `qwen-vl-plus` / 空 / DashScope 兼容地址 | 视觉模型；`VISION_API_KEY` 留空即未配置，题目图片走人工说明回退 |
 | `VISION_MAX_IMAGES` / `VISION_MAX_RETRIES` / `VISION_TIMEOUT` | `8` / `2` / `120` | 单任务图片上限 / 单图失败重试次数 / 单次调用超时（秒） |
 | `OPENALEX_EMAIL` | 空 | 文献检索用邮箱 |
@@ -173,7 +176,46 @@ vite dev proxy 默认把 `/api`、`/static`、`/ws` 转发到 `http://localhost:
 
 ---
 
-## 六、常见错误
+## 六、LaTeX / PDF 导出
+
+默认只产出 `res.md` + `res.docx`，与改造前一致。需要 LaTeX 时在 `backend/.env.dev` 增加：
+
+```bash
+EXPORT_FORMATS=md,docx,tex        # 生成 res.tex（ctexart）
+# EXPORT_FORMATS=md,docx,tex,pdf  # 同时用 xelatex 编译 res.pdf
+```
+
+产物落在 `backend/project/work_dir/<task_id>/`，通过 `/static/<task_id>/res.tex` 访问，也可查
+`GET /exports?task_id=<task_id>` 看各格式状态（`generated` / `failed` / `skipped` 与原因）。
+
+### 1. PDF 编译依赖（可选）
+
+`res.pdf` 需要宿主机或后端容器内有 xelatex 与 ctex：
+
+```bash
+# Debian / Ubuntu
+apt-get install texlive-xetex texlive-lang-chinese
+# macOS
+brew install --cask mactex
+# 验证
+xelatex --version && kpsewhich ctexart.cls
+```
+
+没有安装时导出不会失败：`tex` 照常生成，`pdf` 状态为 `skipped`，`warnings` 里给出上面的安装提示。
+后端镜像不预装 TeX（体积过大），如需容器内编译请自行在镜像中叠加 TeX Live。
+
+### 2. 官方模板接入（模板不入库）
+
+- LaTeX：把官方 `.tex` 模板放到仓库外，例如 `/data/templates/official.tex`，配置
+  `LATEX_TEMPLATE=/data/templates/official.tex`（作为 pypandoc `--template`）；文件缺失或未配置时
+  回退 pandoc 默认 ctexart 并记 warning。
+- Word：同理用 `DOCX_REFERENCE_DOC` 指向官方 `.docx` 模板（`--reference-doc`）。
+- 模板需要包含 pandoc 变量占位（`$body$`、`$title$` 等）才能被正确套用；直接使用竞赛官方空白模板时，
+  建议先用 `pandoc -o template.tex --print-default-template=latex` 对照补齐占位。
+
+---
+
+## 七、常见错误
 
 ### 1. 后端连不上 Redis
 
@@ -222,7 +264,7 @@ vite dev proxy 默认把 `/api`、`/static`、`/ws` 转发到 `http://localhost:
 
 ---
 
-## 七、部署后自检清单
+## 八、部署后自检清单
 
 ```bash
 # 单机生产（默认 80，若改了 FRONTEND_PORT 请替换）

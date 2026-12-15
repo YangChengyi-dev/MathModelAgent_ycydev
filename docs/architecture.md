@@ -61,8 +61,9 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | GET | `/config` | - | 环境、四组模型角色 + default 的 `model`/`base_url`、`max_chat_turns`、`max_retries`、`cors_allow_origins` | 不返回任何密钥 |
 | GET | `/writer_seque` | - | `string[]`（章节键数组，如 `["firstPage", ..., "judge"]`） | 前端用于给写作内容排序 |
 | GET | `/track` | `task_id` | `null` | 未实现（占位） |
-| POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选）、`image_descriptions`（可选，JSON：文件名→说明） | `{"task_id", "status": "processing", "attachments", "warnings", "vision_configured"}` | 主入口；无附件也允许提交；附件解析结果进入题目上下文 |
+| POST | `/modeling` | form: `ques_all`、`comp_template`、`format_output`、`files[]`（可选）、`image_descriptions`（可选，JSON：文件名→说明） | `{"task_id", "status": "processing", "attachments", "warnings", "vision_configured", "exports"}` | 主入口；无附件也允许提交；附件解析结果进入题目上下文；`exports` 为按 `EXPORT_FORMATS` 推断的产物地址（含 tex） |
 | POST | `/attachments/parse` | form: `files[]`（可多选） | `{"attachments": [...], "warnings": [...], "vision_configured": bool}` | 提交前解析题目附件（临时目录，不建任务）；已配置视觉模型时返回图片摘要 |
+| GET | `/exports` | `task_id` | `{"task_id", "formats", "static_base", "artifacts": [...], "warnings", "tex"}` | 读取 `exports.json`；任务未完成时返回 `status: "pending"` 的计划 |
 | POST | `/example` | JSON: `example_id`、`source` | `{"task_id", "status": "processing"}` | 跑 `app/example/example/<source>` 样例 |
 | GET | `/files` | `task_id` | `{"files": string[]}` | 列出工作目录文件 |
 | GET | `/open_folder` | `task_id` | `{"message", "work_dir"}` | 仅本机桌面环境可用 |
@@ -127,6 +128,9 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 | `res.json` | 各章节写作结果（`UserOutput.res`） |
 | `res.md` | 拼接后的成稿，含参考文献与图片引用 |
 | `res.docx` | `md_2_docx` 导出，可配置 `DOCX_REFERENCE_DOC` 指定官方模板 |
+| `res.tex` | `EXPORT_FORMATS` 含 `tex` 时由 pypandoc 生成（ctexart standalone），可配置 `LATEX_TEMPLATE` 指定官方模板 |
+| `res.pdf` | `EXPORT_FORMATS` 含 `pdf` 且环境有 xelatex 时编译生成，否则跳过 |
+| `exports.json` | 导出结果：`formats` / `artifacts`（`format`/`filename`/`url`/`status`/`error`）/ `warnings` / `tex` |
 | `images.json` | 图片注册表：`section` / `filename` / `caption` / `source` / `exists` |
 | `validation.json` | 成稿校验结果：`passed` + `issues` |
 | `attachments.json` | 题目附件元数据：`filename` / `kind`(text/image/data) / `status`(parsed/saved/failed) / `size` / `text_chars` / `category`(diagram/photo/unknown) / `is_question_image` / `description` / `source`(upload/pdf/docx) / `page` / `content_hash` / `vision_status` / `vision_model` / `vision_summary` / `vision_summary_text` / `vision_error`；pdf/docx 源条目另带 `image_count` |
@@ -141,6 +145,14 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 
 章节顺序的唯一来源是 [config/md_template.toml](../backend/app/config/md_template.toml) 顶部的 `section_order`（`"ques{n}"` 按题目数展开），`core/flows.py` 与 `models/user_output.py` 均通过 [config/sections.py](../backend/app/config/sections.py) 派生，不再各自硬编码。
 
+导出链路（[utils/export_utils.py](../backend/app/utils/export_utils.py)）：
+
+1. `EXPORT_FORMATS`（默认 `md,docx`，与改造前一致）决定产物集合，逗号分隔，可选 `md` / `docx` / `tex` / `pdf`；`pdf` 自动带上 `tex`，未知值忽略并告警。
+2. `md` 由 `UserOutput.save_result` 写好，导出阶段只登记状态；`docx` 仍复用 `md_2_docx`（`DOCX_REFERENCE_DOC` 行为不变）。
+3. `tex`：pypandoc 把 `res.md` 转成 `ctexart` 独立文档（`--standalone`、`--number-sections`、关闭 `auto_identifiers` 避免中文标题生成 `ux...` 标签），保留 `$...$`/`$$...$$` 数学与表格；图片地址统一改写为产物目录可解析的相对路径（`/static/<task_id>/x.png`、绝对 URL、本地绝对路径 → `x.png`）。`LATEX_TEMPLATE` 非空且文件存在时作为 pandoc `--template`，缺失则回退默认模板并告警；官方模板文件不入库。
+4. `pdf`：`LATEX_ENGINE`（默认 `xelatex`）存在才编译 `res.tex`，连跑两遍收敛引用；引擎缺失时状态 `skipped` 并提示安装 `texlive-xetex`/`texlive-lang-chinese`（macOS `brew install --cask mactex`），不引入重型系统依赖。
+5. 单步失败只记 `warnings` 与状态，不影响 md/docx，也不中断任务；结果写 `exports.json`，通过 `GET /exports?task_id=` 查询，产物统一走 `/static/<task_id>/`。
+
 ## 8. 已知不一致（待后续处理）
 
 - CoderAgent 在“超过重试次数 / 对话轮次”分支返回字符串而非 `CoderToWriter`，调用方若取 `.code_response` 会抛 `AttributeError`。
@@ -149,3 +161,5 @@ project/work_dir/{task_id}/  （res.md、res.json、notebook.ipynb、images.json
 - 视觉摘要链路以 mock 的 OpenAI 兼容响应验证，沙箱无 `DASHSCOPE_API_KEY`，真实 Qwen-VL 调用质量与耗时未验证。
 - pdf/docx 内嵌图片只接受 png/jpg/jpeg（按 PIL 嗅探），emf/wmf 等矢量图跳过；扫描版 pdf 没有文本层时，题目内容完全依赖视觉摘要。
 - 视觉摘要按内容 hash 缓存在进程内（上限 256 条），多 worker 部署时同一图片可能在不同进程各调用一次。
+- 导出链路：沙箱无 xelatex，PDF 编译用例跳过，`res.tex` 只做了文本级断言，未做真实 TeX 编译验证；`res.md` 中若出现 `/static/<task_id>/` 绝对地址，docx 转换仍按 pandoc 原行为处理（tex 会先本地化路径）。
+- 官方 LaTeX / Word 模板文件均不入库，需要使用者通过 `LATEX_TEMPLATE` / `DOCX_REFERENCE_DOC` 指向本地文件。

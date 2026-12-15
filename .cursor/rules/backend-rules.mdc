@@ -34,7 +34,7 @@ alwaysApply: false
 - HTTP 路由（无统一前缀，前端通过 `/api` 反代转发）：
   - `common_router.py`：`GET /`、`GET /config`、`GET /writer_seque`、`GET /track`（占位）
   - `modeling_router.py`：`POST /modeling`（表单 + 可选附件 + `image_descriptions`）、`POST /attachments/parse`（提交前附件解析）、`POST /example`
-  - `files_router.py`：`GET /files`、`GET /open_folder`
+  - `files_router.py`：`GET /files`、`GET /exports`（成稿导出状态与 `res.tex` 路径）、`GET /open_folder`
 - WebSocket 路由在 `ws_router.py`，路径 `/task/{task_id}`；前端连接 `/ws/task/{task_id}`，由 nginx / vite dev proxy 去掉 `/ws` 前缀。
 - 建模任务通过 `modeling_router.py` 创建，`BackgroundTasks` 触发 `run_modeling_task_async` → `MathModelWorkFlow` → 收尾 `md_2_docx`。
 
@@ -46,7 +46,8 @@ alwaysApply: false
 - `core/paper_validator.py`：`res.md` 成稿校验（图片/章节/公式/表格），非阻断。
 - `services/redis_manager.py`：Redis 任务与消息管理（含消息落盘 `logs/messages/{task_id}.json`）。
 - `services/ws_manager.py`：WebSocket 连接管理。
-- `config/setting.py`：环境变量与全局配置（含 `SERVER_HOST`、`CORS_ALLOW_ORIGINS`、`DOCX_REFERENCE_DOC`、`VISION_MODEL`/`VISION_API_KEY`/`VISION_BASE_URL` 与 `VISION_MAX_IMAGES`/`VISION_MAX_RETRIES`/`VISION_TIMEOUT`）。
+- `config/setting.py`：环境变量与全局配置（含 `SERVER_HOST`、`CORS_ALLOW_ORIGINS`、`DOCX_REFERENCE_DOC`、`EXPORT_FORMATS`/`LATEX_TEMPLATE`/`LATEX_ENGINE`/`LATEX_TIMEOUT`、`VISION_MODEL`/`VISION_API_KEY`/`VISION_BASE_URL` 与 `VISION_MAX_IMAGES`/`VISION_MAX_RETRIES`/`VISION_TIMEOUT`）。
+- `utils/export_utils.py`：成稿导出编排（md/docx/tex/pdf）、`res.md`→`ctexart` tex、图片路径本地化、xelatex 编译与 `exports.json`；默认 `EXPORT_FORMATS=md,docx` 保持原行为。
 - `tools/attachment_parser.py`：题目附件解析（pdf/docx/md/txt 正文、png/jpg 与 pdf/docx 内嵌图片登记、启发式分类、`attachments.json`）。
 - `tools/vision.py`：Qwen-VL（DashScope OpenAI 兼容）单图摘要、内容 hash 去重与缓存、重试与状态机；未配置 Key 时回退人工图片说明。
 - `config/md_template.toml`：章节顺序（`section_order`）与各章节写作模板的唯一来源。

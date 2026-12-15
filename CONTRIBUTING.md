@@ -25,6 +25,7 @@
 | `sections` | 章节顺序、`config/sections.py`、`md_template.toml` |
 | `images` | 图片注册表、Coder 选图 / 图题 |
 | `docx` | `md_2_docx`、Word 模板 |
+| `export` | `utils/export_utils.py`、md/docx/tex/pdf 导出与编译 |
 | `validate` | 成稿校验 `core/paper_validator.py` |
 | `agent` | `core/agents/`、`core/prompts.py`、`core/flows.py` |
 | `api` | `routers/`、`schemas/` |

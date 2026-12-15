@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### LaTeX 导出：markdown → tex（ctexart）（2026-12）
+
+- `e95f62c` feat(export): 新增 [app/utils/export_utils.py](../backend/app/utils/export_utils.py)，按 `EXPORT_FORMATS`（默认 `md,docx`，与改造前一致，可选 `md`/`docx`/`tex`/`pdf`）编排成稿导出；`res.md` 经 pypandoc 转 `ctexart` standalone（`--number-sections`、关闭 `auto_identifiers`），保留行内/独立公式、图片与表格；图片地址统一本地化为产物目录相对路径（`/static/<task_id>/`、绝对 URL、本地绝对路径 → 文件名）。`LATEX_TEMPLATE` 可选官方模板（缺失回退默认并告警，模板不入库）；`pdf` 需要环境有 `xelatex`，缺失时 skipped 并提示安装 `texlive-xetex`/`texlive-lang-chinese`；单步失败只记 warning，不影响 md/docx。`md_2_docx` 增加可选 `work_dir` 参数，默认行为不变。
+- `7569476` feat(api): `run_modeling_task_async` 改为调用 `export_documents`，产物写 `exports.json`；`POST /modeling` 返回体新增 `exports`（含 tex 地址）；新增 `GET /exports?task_id=` 查询各格式实际状态，任务未完成时返回 `pending` 计划。
+- 未新增依赖：复用已有 `pypandoc`；PDF 编译仅调用系统 `xelatex`，不打包 TeX。
+
 ### 图像阶段 C：接入 Qwen-VL 视觉摘要（2026-12）
 
 - `297da79` feat(vision): 新增 `app/tools/vision.py`，经 litellm 调用 Qwen-VL（DashScope OpenAI 兼容模式，无前缀自动补 `openai/`）；新增 `VISION_MODEL`（默认 `qwen-vl-plus`）/`VISION_API_KEY`/`VISION_BASE_URL` 与 `VISION_MAX_IMAGES`/`VISION_MAX_RETRIES`/`VISION_TIMEOUT`；`vision_configured()` 改为模型与 Key 同时存在才为真，未配置时保持「人工图片说明」回退。摘要按内容 sha256 去重并写进程内缓存，失败按配置重试，状态 `success/failed/unconfigured/skipped`。
@@ -52,7 +58,9 @@
 
 - 无。WebSocket 事件与 Redis 消息结构未改动；`/writer_seque` 返回内容与改动前一致。
 - 新增可选环境变量 `DOCX_REFERENCE_DOC`（默认空 = 原导出行为）；`VISION_MODEL` 默认值由空改为 `qwen-vl-plus`，但只有同时配置 `VISION_API_KEY` 才会启用视觉模型，未配置时行为与上一版一致；另有 `VISION_BASE_URL`（默认 DashScope 兼容地址）、`VISION_MAX_IMAGES`、`VISION_MAX_RETRIES`、`VISION_TIMEOUT`，无需迁移。
-- `/modeling` 返回体新增 `attachments` / `warnings` / `vision_configured` 三个字段，旧前端忽略即可；`attachments` 元素新增 `source`/`page`/`vision_*` 字段，旧前端忽略即可。
+- 新增可选环境变量 `EXPORT_FORMATS`（默认 `md,docx`）、`LATEX_TEMPLATE`、`LATEX_ENGINE`、`LATEX_TIMEOUT`，默认值下产物与上一版一致。
+- `/modeling` 返回体新增 `attachments` / `warnings` / `vision_configured` / `exports` 字段，旧前端忽略即可；`attachments` 元素新增 `source`/`page`/`vision_*` 字段，旧前端忽略即可。
+- 新增 `GET /exports?task_id=` 接口；WebSocket 与 Redis 消息结构未改动。
 
 ### 已知问题
 
@@ -62,3 +70,4 @@
 - 视觉摘要仅以 mock 的 OpenAI 兼容响应验证（沙箱无 `DASHSCOPE_API_KEY`，真实 Qwen-VL 调用跳过），成图质量的真实效果待有 Key 环境复核。
 - 内嵌图片只支持 png/jpg/jpeg（PIL 嗅探），emf/wmf 跳过；扫描版 pdf 无文本层时完全依赖视觉摘要。
 - 视觉摘要缓存为进程内内存（上限 256 条），多 worker 部署时同一图片可能各调用一次。
+- 沙箱无 xelatex：PDF 编译用例自动 skip，`res.tex` 仅做文本级断言（ctexart/公式/图片/表格），未做真实 TeX 编译验证；官方 LaTeX 模板需通过 `LATEX_TEMPLATE` 指向本地文件，不入库。
