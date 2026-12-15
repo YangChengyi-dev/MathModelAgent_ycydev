@@ -78,6 +78,33 @@ const statusText = (item: AttachmentSummary) =>
 const categoryText = (item: AttachmentSummary) =>
   item.category === 'diagram' ? '图表/公式类' : item.category === 'photo' ? '自然图像' : '类型待定'
 
+// 视觉摘要状态：成功 / 失败 / 未配置 / 已有人工说明
+const visionStatusText = (item: AttachmentSummary) => {
+  switch (item.vision_status) {
+    case 'success':
+      return '视觉摘要已生成'
+    case 'failed':
+      return '视觉摘要失败'
+    case 'skipped':
+      return '已用人工说明'
+    default:
+      return '未配置视觉模型'
+  }
+}
+
+const visionStatusClass = (item: AttachmentSummary) => {
+  if (item.vision_status === 'success') return 'text-green-600'
+  if (item.vision_status === 'failed') return 'text-red-600'
+  return 'text-muted-foreground'
+}
+
+// 图片来源：上传 / pdf 第 N 页 / docx 内嵌
+const sourceText = (item: AttachmentSummary) => {
+  if (item.source === 'pdf') return `PDF 第 ${item.page ?? '?'} 页内嵌图`
+  if (item.source === 'docx') return 'DOCX 内嵌图'
+  return '独立上传'
+}
+
 const sizeText = (size: number) => {
   if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
   return `${Math.max(1, Math.round(size / 1024))} KB`
@@ -99,7 +126,8 @@ const parseAttachmentFiles = async () => {
     visionConfigured.value = data.vision_configured !== false
     const descriptions: Record<string, string> = {}
     for (const item of attachments.value) {
-      if (item.kind === 'image') descriptions[item.filename] = item.description || ''
+      if (item.kind === 'image')
+        descriptions[item.filename] = item.description || item.vision_summary_text || ''
     }
     imageDescriptions.value = descriptions
   } catch (error) {
@@ -162,10 +190,15 @@ const router = useRouter()
 const handleSubmit = async () => {
   submitError.value = ''
   try {
-    // 只提交已填写的图片说明
+    // 只提交用户真正填写或改过的图片说明；未修改的视觉摘要交由服务端缓存复用
     const descriptions: Record<string, string> = {}
-    for (const [filename, description] of Object.entries(imageDescriptions.value)) {
-      if (description && description.trim()) descriptions[filename] = description.trim()
+    const byName = new Map(attachments.value.map((item) => [item.filename, item]))
+    for (const [filename, raw] of Object.entries(imageDescriptions.value)) {
+      const description = (raw || '').trim()
+      if (!description) continue
+      const original = (byName.get(filename)?.vision_summary_text || '').trim()
+      if (original && description === original) continue
+      descriptions[filename] = description
     }
 
     const response = await submitModelingTask(
@@ -268,12 +301,19 @@ const handleSubmit = async () => {
               {{ sizeText(item.size) }}
               <span v-if="item.kind === 'text'"> · 抽取 {{ item.text_chars }} 字<template
                   v-if="item.truncated">（已截断）</template></span>
-              <span v-if="item.kind === 'image'"> · {{ categoryText(item) }}</span>
+              <template v-if="item.kind === 'image'">
+                <span> · {{ categoryText(item) }} · {{ sourceText(item) }} · </span>
+                <span :class="visionStatusClass(item)">{{ visionStatusText(item) }}</span>
+                <span v-if="item.vision_model"> · {{ item.vision_model }}</span>
+              </template>
               <span v-if="item.error"> · {{ item.error }}</span>
             </p>
             <div v-if="item.kind === 'image'" class="space-y-1">
               <p class="text-xs text-muted-foreground">
-                {{ visionConfigured ? '可填写图片说明辅助写作' : '当前未配置视觉模型，请用文字描述图片内容（会进入建模与写作链路）' }}
+                {{ visionConfigured ? '下方为视觉摘要，可直接编辑；提交时以编辑后的文字为准，未修改则使用模型摘要' : '当前未配置视觉模型，请用文字描述图片内容（会进入建模与写作链路）' }}
+              </p>
+              <p v-if="item.vision_status === 'failed' && item.vision_error" class="text-xs text-red-600">
+                视觉解析失败：{{ item.vision_error }}
               </p>
               <Textarea v-model="imageDescriptions[item.filename]"
                 placeholder="例如：折线图，横轴为年份 2019-2023，纵轴为销量（吨），整体逐年上升"

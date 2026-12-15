@@ -11,6 +11,15 @@ export interface AttachmentSummary {
 	category?: "diagram" | "photo" | "unknown" | null;
 	is_question_image: boolean;
 	description: string;
+	// 图片来源：用户直接上传 / pdf 页面对象 / docx word/media
+	source?: "upload" | "pdf" | "docx";
+	page?: number | null;
+	// 视觉模型摘要状态：成功 / 失败 / 未配置 / 已有人工说明而跳过
+	vision_status?: "success" | "failed" | "unconfigured" | "skipped";
+	vision_model?: string | null;
+	vision_summary?: Record<string, unknown>;
+	vision_summary_text?: string;
+	vision_error?: string | null;
 	error?: string | null;
 	preview?: string;
 }
