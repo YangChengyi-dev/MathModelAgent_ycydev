@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FileUp } from 'lucide-vue-next'
 import { Textarea } from '@/components/ui/textarea'
@@ -12,7 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { submitModelingTask } from '@/apis/submitModelingApi'
+import { parseAttachments, submitModelingTask } from '@/apis/submitModelingApi'
+import type { AttachmentSummary } from '@/apis/submitModelingApi'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Rocket } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
@@ -55,6 +56,60 @@ const showUploadSuccess = ref(false)
 // 本题没有数据文件时跳过上传
 const noDataFile = ref(false)
 
+// 附件解析状态
+const attachments = ref<AttachmentSummary[]>([])
+const parsing = ref(false)
+const parseError = ref('')
+const attachmentWarnings = ref<string[]>([])
+const visionConfigured = ref(true)
+// 图片文字描述：文件名 -> 说明
+const imageDescriptions = ref<Record<string, string>>({})
+
+const imageAttachments = computed(() =>
+  attachments.value.filter((item) => item.kind === 'image')
+)
+
+const kindText = (item: AttachmentSummary) =>
+  item.kind === 'text' ? '文本' : item.kind === 'image' ? '图片' : '数据'
+
+const statusText = (item: AttachmentSummary) =>
+  item.status === 'parsed' ? '解析成功' : item.status === 'saved' ? '已保存' : '解析失败'
+
+const categoryText = (item: AttachmentSummary) =>
+  item.category === 'diagram' ? '图表/公式类' : item.category === 'photo' ? '自然图像' : '类型待定'
+
+const sizeText = (size: number) => {
+  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(size / 1024))} KB`
+}
+
+const parseAttachmentFiles = async () => {
+  attachments.value = []
+  attachmentWarnings.value = []
+  parseError.value = ''
+  imageDescriptions.value = {}
+  if (!uploadedFiles.value.length) return
+
+  parsing.value = true
+  try {
+    const res = await parseAttachments(uploadedFiles.value)
+    const data = res.data
+    attachments.value = data.attachments || []
+    attachmentWarnings.value = data.warnings || []
+    visionConfigured.value = data.vision_configured !== false
+    const descriptions: Record<string, string> = {}
+    for (const item of attachments.value) {
+      if (item.kind === 'image') descriptions[item.filename] = item.description || ''
+    }
+    imageDescriptions.value = descriptions
+  } catch (error) {
+    console.error('附件解析失败:', error)
+    parseError.value = '附件解析请求失败，可继续提交，服务端会在提交后再次解析'
+  } finally {
+    parsing.value = false
+  }
+}
+
 // 提交失败提示（不再静默吞掉错误）
 const submitError = ref('')
 
@@ -63,6 +118,10 @@ const toggleNoDataFile = () => {
   if (noDataFile.value) {
     uploadedFiles.value = []
     showUploadSuccess.value = false
+    attachments.value = []
+    attachmentWarnings.value = []
+    parseError.value = ''
+    imageDescriptions.value = {}
   }
 }
 
@@ -85,7 +144,7 @@ const prevStep = () => {
 }
 
 // 修改文件上传处理
-const handleFileUpload = (event: Event) => {
+const handleFileUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement
   if (input.files && input.files.length > 0) {
     uploadedFiles.value = Array.from(input.files)
@@ -94,6 +153,7 @@ const handleFileUpload = (event: Event) => {
     setTimeout(() => {
       showUploadSuccess.value = false // 3秒后自动隐藏
     }, 1000)
+    await parseAttachmentFiles()
   }
 }
 
@@ -102,12 +162,19 @@ const router = useRouter()
 const handleSubmit = async () => {
   submitError.value = ''
   try {
+    // 只提交已填写的图片说明
+    const descriptions: Record<string, string> = {}
+    for (const [filename, description] of Object.entries(imageDescriptions.value)) {
+      if (description && description.trim()) descriptions[filename] = description.trim()
+    }
+
     const response = await submitModelingTask(
       {
         ques_all: question.value,
         // 选项值（国赛/美赛）转为后端 CompTemplate 枚举值
         comp_template: selectedOptions.value.template === '美赛' ? 'AMERICAN' : 'CHINA',
-        format_output: selectedOptions.value.format
+        format_output: selectedOptions.value.format,
+        image_descriptions: descriptions,
       },
       noDataFile.value ? [] : uploadedFiles.value
     )
@@ -162,28 +229,76 @@ const handleSubmit = async () => {
         <div
           class="border-2 border-dashed rounded-lg p-8 text-center hover:border-primary/50 transition-colors cursor-pointer"
           @click="() => fileInput?.click()">
-          <input type="file" ref="fileInput" class="hidden" @change="handleFileUpload" accept=".txt,.csv,.xlsx"
-            multiple>
+          <input type="file" ref="fileInput" class="hidden" @change="handleFileUpload"
+            accept=".pdf,.docx,.md,.txt,.csv,.xlsx,.png,.jpg,.jpeg" multiple>
           <div class="mx-auto w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
             <FileUp class="w-6 h-6 text-primary" />
           </div>
           <div>
-            <p class="text-lg font-medium">拖拽数据集到此处或点击上传</p>
+            <p class="text-lg font-medium">拖拽附件到此处或点击上传</p>
             <p class="text-sm text-muted-foreground mt-1">
-              支持 .txt, .csv, .xlsx 等格式文件（可多选）
+              题目附件支持 .pdf, .docx, .md, .txt, .png, .jpg；数据文件支持 .csv, .xlsx（可多选）
             </p>
             <div v-if="uploadedFiles.length > 0" class="text-sm text-green-600 mt-1">
-              已上传文件:
-              <ul>
-                <li v-for="(file, index) in uploadedFiles" :key="index">
-                  {{ file.name }}
-                </li>
-              </ul>
+              已选择 {{ uploadedFiles.length }} 个文件，解析结果见下方
             </div>
             <div v-else-if="noDataFile" class="text-sm text-muted-foreground mt-1">
               已选择「本题无数据文件」，将直接进入题目输入
             </div>
           </div>
+        </div>
+
+        <!-- 附件解析状态 + 图片文字说明 -->
+        <div v-if="uploadedFiles.length > 0" class="mt-4 space-y-2">
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>附件列表</span>
+            <span v-if="parsing">解析中…</span>
+          </div>
+          <div v-for="item in attachments" :key="item.filename"
+            class="rounded-md border p-3 space-y-2 text-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium truncate">{{ item.filename }}</span>
+              <span class="text-xs text-muted-foreground">{{ kindText(item) }}</span>
+              <span class="text-xs"
+                :class="item.status === 'failed' ? 'text-red-600' : 'text-green-600'">
+                {{ statusText(item) }}
+              </span>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              {{ sizeText(item.size) }}
+              <span v-if="item.kind === 'text'"> · 抽取 {{ item.text_chars }} 字<template
+                  v-if="item.truncated">（已截断）</template></span>
+              <span v-if="item.kind === 'image'"> · {{ categoryText(item) }}</span>
+              <span v-if="item.error"> · {{ item.error }}</span>
+            </p>
+            <div v-if="item.kind === 'image'" class="space-y-1">
+              <p class="text-xs text-muted-foreground">
+                {{ visionConfigured ? '可填写图片说明辅助写作' : '当前未配置视觉模型，请用文字描述图片内容（会进入建模与写作链路）' }}
+              </p>
+              <Textarea v-model="imageDescriptions[item.filename]"
+                placeholder="例如：折线图，横轴为年份 2019-2023，纵轴为销量（吨），整体逐年上升"
+                class="min-h-[60px]" />
+            </div>
+          </div>
+          <div v-if="parseError">
+            <Alert variant="destructive">
+              <AlertTitle>附件解析未完成</AlertTitle>
+              <AlertDescription>{{ parseError }}</AlertDescription>
+            </Alert>
+          </div>
+          <div v-else-if="attachmentWarnings.length > 0">
+            <Alert>
+              <AlertTitle>附件提示</AlertTitle>
+              <AlertDescription>
+                <ul class="list-disc pl-4">
+                  <li v-for="warning in attachmentWarnings" :key="warning">{{ warning }}</li>
+                </ul>
+              </AlertDescription>
+            </Alert>
+          </div>
+          <p v-if="imageAttachments.length > 0 && !visionConfigured" class="text-xs text-muted-foreground">
+            共 {{ imageAttachments.length }} 张题目图片，未填写说明的图片不会进入分析。
+          </p>
         </div>
         <div class="mt-4 flex items-center justify-between">
           <Button variant="outline" size="sm" @click="toggleNoDataFile">

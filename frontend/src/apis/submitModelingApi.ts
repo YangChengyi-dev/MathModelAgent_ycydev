@@ -1,11 +1,48 @@
-// ... existing code ...
 import request from "@/utils/request";
+
+export interface AttachmentSummary {
+	filename: string;
+	suffix: string;
+	size: number;
+	kind: "text" | "image" | "data";
+	status: "parsed" | "saved" | "failed";
+	text_chars: number;
+	truncated: boolean;
+	category?: "diagram" | "photo" | "unknown" | null;
+	is_question_image: boolean;
+	description: string;
+	error?: string | null;
+	preview?: string;
+}
+
+export interface AttachmentParseResult {
+	attachments: AttachmentSummary[];
+	warnings: string[];
+	vision_configured: boolean;
+}
+
+// 提交前解析题目附件，返回解析状态与图片启发式分类
+export function parseAttachments(files: File[]) {
+	const formData = new FormData();
+	for (const file of files) {
+		formData.append("files", file);
+	}
+
+	return request.post<AttachmentParseResult>("/attachments/parse", formData, {
+		headers: {
+			"Content-Type": "multipart/form-data",
+		},
+		timeout: 30000,
+	});
+}
 
 export function submitModelingTask(
 	problem: {
 		ques_all: string;
 		comp_template?: string;
 		format_output?: string;
+		// 图片文字描述：文件名 -> 说明，未配置视觉模型时作为图片内容输入
+		image_descriptions?: Record<string, string>;
 	},
 	files?: File[],
 ) {
@@ -15,24 +52,26 @@ export function submitModelingTask(
 	formData.append("comp_template", problem.comp_template || "CHINA");
 	formData.append("format_output", problem.format_output || "Markdown");
 
-	if (files) {
-		// file 是文件对象
-
-		// 添加文件
-		if (files) {
-			for (const file of files) {
-				formData.append("files", file);
-			}
-		}
-
-		return request.post<{
-			task_id: string;
-			status: string;
-		}>("/modeling/", formData, {
-			headers: {
-				"Content-Type": "multipart/form-data",
-			},
-			timeout: 30000, // 添加超时设置
-		});
+	const descriptions = problem.image_descriptions || {};
+	if (Object.keys(descriptions).length > 0) {
+		formData.append("image_descriptions", JSON.stringify(descriptions));
 	}
+
+	// 添加文件（数据集与题目附件）
+	for (const file of files || []) {
+		formData.append("files", file);
+	}
+
+	return request.post<{
+		task_id: string;
+		status: string;
+		attachments: AttachmentSummary[];
+		warnings: string[];
+		vision_configured: boolean;
+	}>("/modeling", formData, {
+		headers: {
+			"Content-Type": "multipart/form-data",
+		},
+		timeout: 30000, // 添加超时设置
+	});
 }
