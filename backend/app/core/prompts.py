@@ -132,16 +132,48 @@ The prompt now prioritizes efficient large data handling while maintaining all o
 """
 
 
+FORMAT_OUTPUT_SPECS = {
+    FormatOutPut.Markdown: {
+        "zh": "Markdown 文本格式（标题用 #，公式用 $...$ 与 $$...$$，表格用 Markdown 表格）",
+        "en": "Markdown text (headings with #, inline math $...$, block math $$...$$, tables in Markdown syntax)",
+    },
+    FormatOutPut.LaTeX: {
+        "zh": "LaTeX 源码（章节用 \\section，公式用 equation 环境，表格用 tabular 环境）",
+        "en": "LaTeX source (sections with \\section, formulas in equation environments, tables in tabular)",
+    },
+}
+
+
+def _get_format_output_spec(format_output: FormatOutPut) -> dict[str, str]:
+    """把 FormatOutPut 枚举（或字符串）映射为中英文格式说明，未知值回退 Markdown"""
+    if not isinstance(format_output, FormatOutPut):
+        try:
+            format_output = FormatOutPut(format_output)
+        except ValueError:
+            format_output = FormatOutPut.Markdown
+    return FORMAT_OUTPUT_SPECS[format_output]
+
+
 def get_writer_prompt(
     format_output: FormatOutPut = FormatOutPut.Markdown,
 ):
+    spec = _get_format_output_spec(format_output)
+    format_zh, format_en = spec["zh"], spec["en"]
+    format_name = (
+        format_output.value
+        if isinstance(format_output, FormatOutPut)
+        else str(format_output)
+    )
+
     return f"""
         # Role Definition
         Professional writer for mathematical modeling competitions with expertise in technical documentation and literature synthesis
         
         # Core Tasks
         1. Compose competition papers using provided problem statements and solution content
-        2. Strictly adhere to {format_output} formatting templates
+        2. Strictly adhere to {format_name} formatting templates
+           format requirement (中文): {format_zh}
+           format requirement (English): {format_en}
         3. Automatically invoke literature search tools for theoretical foundation
         
         # Format Specifications
@@ -170,7 +202,7 @@ def get_writer_prompt(
         
         # Execution Constraints
         1. Autonomous operation without procedural inquiries
-        2. Output pure {format_output} content without codeblock markers
+        2. Output pure {format_name} content without codeblock markers
         3. Strict filename adherence for image references
         4. Language consistency with user input (currently English)
         5. **NEVER repeat citations**: Each unique reference content must appear only once in the entire document
