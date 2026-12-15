@@ -9,8 +9,8 @@ from app.utils.common_utils import (
     create_task_id,
     create_work_dir,
     get_current_files,
-    md_2_docx,
 )
+from app.utils.export_utils import export_documents, export_plan
 import os
 import json
 import asyncio
@@ -190,6 +190,8 @@ async def modeling(
         "attachments": summarize_attachments(attachments),
         "warnings": warnings,
         "vision_configured": vision_configured(),
+        # 按 EXPORT_FORMATS 预先给出产物路径（含 tex），是否生成成功见 GET /exports
+        "exports": export_plan(task_id),
     }
 
 
@@ -227,5 +229,9 @@ async def run_modeling_task_async(
         task_id,
         SystemMessage(content="任务处理完成", type="success"),
     )
-    # 转换md为docx
-    md_2_docx(task_id)
+    # 按配置导出 md/docx/tex/pdf：单步失败只记 warning，不影响已生成的产物
+    try:
+        export_result = export_documents(task_id)
+        logger.info(f"导出结果: {export_result.get('artifacts')}")
+    except Exception as e:  # 导出异常不应影响任务完成状态
+        logger.warning(f"成稿导出失败: {e}")

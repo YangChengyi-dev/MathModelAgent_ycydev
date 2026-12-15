@@ -179,6 +179,28 @@ class TestModelingRouteUpload(unittest.TestCase):
             self.assertEqual(body["warnings"], [])
             self.assertEqual(task.call_args.args[1], "纯文本题目")
 
+    def test_exports_plan_includes_tex_url(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with (
+                mock.patch.object(settings, "EXPORT_FORMATS", "md,docx,tex"),
+                mock.patch.object(mr, "create_work_dir", return_value=tmp_dir),
+                mock.patch.object(mr.redis_manager, "set", new=mock.AsyncMock()),
+                mock.patch.object(mr, "run_modeling_task_async", new=mock.MagicMock()),
+            ):
+                response = client.post(
+                    "/modeling",
+                    data={
+                        "ques_all": "纯文本题目",
+                        "comp_template": "CHINA",
+                        "format_output": "Markdown",
+                    },
+                )
+
+        body = response.json()
+        self.assertEqual(body["exports"]["formats"], ["md", "docx", "tex"])
+        urls = {item["format"]: item["url"] for item in body["exports"]["artifacts"]}
+        self.assertEqual(urls["tex"], f"/static/{body['task_id']}/res.tex")
+
 
 class TestVisionAnnotationFlow(unittest.TestCase):
     """视觉模型接入后的接口行为：摘要返回、上下文注入、缓存复用"""

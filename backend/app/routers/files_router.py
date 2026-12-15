@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 from app.utils.common_utils import get_current_files, get_work_dir
+from app.utils.export_utils import export_plan, load_exports
 import os
 import subprocess
 from icecream import ic
@@ -14,6 +15,23 @@ async def get_files(task_id: str):
     files = get_current_files(work_dir, "all")
 
     return {"files": files}
+
+
+@router.get("/exports")
+async def get_exports(task_id: str):
+    """成稿导出结果：各格式状态与 /static 地址（含 tex 路径）
+
+    任务尚未跑完时 exports.json 不存在，返回按 EXPORT_FORMATS 推断的待生成计划。
+    """
+    work_dir = get_work_dir(task_id)
+    result = load_exports(work_dir)
+    if result is None:
+        return {
+            **export_plan(task_id),
+            "status": "pending",
+            "warnings": ["导出结果尚未生成，任务完成后可再次查询"],
+        }
+    return result
 
 
 @router.get("/open_folder")
