@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # Word 官方模板（.docx）路径，供 pypandoc --reference-doc 使用；
     # 留空或文件缺失时回退 pypandoc 默认样式。模板文件不入库，由使用者自行放置
     DOCX_REFERENCE_DOC: str = ""
+    # 视觉模型：本轮不接入，留空表示「未配置视觉模型」，
+    # 题目含图片且无文字说明时会明确提示用户补充图片说明
+    VISION_MODEL: str = ""
     OPENALEX_EMAIL: Optional[str] = None
 
     model_config = SettingsConfigDict(
