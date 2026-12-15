@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CodeExecutionResult } from '@/utils/response'
+import type { OutputItem as CodeExecutionResult } from '@/utils/response'
 import { renderMarkdown } from '@/utils/markdown'
 import type { NoteCell, CodeCell, ResultCell } from '@/utils/interface'
 

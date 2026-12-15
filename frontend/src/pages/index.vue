@@ -165,7 +165,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import {
   Clock,
   Award,
@@ -182,7 +182,6 @@ import {
   BarChart2,
   Calendar,
   Check,
-  Mail,
   Github,
   Twitter
 } from 'lucide-vue-next'

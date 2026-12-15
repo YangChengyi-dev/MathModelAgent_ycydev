@@ -1,6 +1,6 @@
 import { marked } from 'marked'
 import katex from 'katex'
-import type { RendererObject, Renderer, Token } from 'marked'
+import type { RendererObject, Renderer } from 'marked'
 
 // 默认的markdown渲染配置
 const defaultOptions = {

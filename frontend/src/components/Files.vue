@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import Tree from '@/components/Tree.vue'
-import { File } from 'lucide-vue-next'
 import { useTaskStore } from '@/stores/task'
-import { Sidebar, SidebarContent, SidebarGroup, SidebarFooter, SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarContent, SidebarGroup } from '@/components/ui/sidebar'
 const taskStore = useTaskStore()
 const isLoading = ref(true)
 // 从消息中提取最新的文件列表

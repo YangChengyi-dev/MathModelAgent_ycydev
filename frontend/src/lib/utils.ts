@@ -1,7 +1,8 @@
-import type { Updater } from '@tanstack/vue-table'
 import type { Ref } from 'vue'
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+
+type Updater<T> = T | ((prev: T) => T)
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
